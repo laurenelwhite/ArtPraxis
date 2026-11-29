@@ -107,6 +107,7 @@ const bodySchema = z.object({
   stageId: stageIdSchema.optional(),
   masterImageUrl: z.string().url().optional(),
   precedingImageUrl: z.string().url().optional(),
+  masterWebp: z.boolean().optional(),
 });
 
 type Size = z.infer<typeof sizeSchema>;
@@ -332,6 +333,14 @@ function logValidation(
  * Vision-based composition check. Returns structured severity.
  * If the validator itself errors, accept with a warning (never block the pipeline).
  */
+async function encodeMasterForClient(dataUrl: string, webp: boolean | undefined): Promise<string> {
+  if (!webp) return dataUrl;
+  const encoded = await sharp(Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64"))
+    .webp({ quality: 90 })
+    .toBuffer();
+  return `data:image/webp;base64,${encoded.toString("base64")}`;
+}
+
 async function validateComposition(
   client: OpenAI,
   model: string,
@@ -764,7 +773,9 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    reservation = await getSecurityDeps().quotaStore.reserve(user.uid, "image", quotaConfigFromEnv());
+    const quota = quotaConfigFromEnv();
+    if (mode === "master") quota.leaseMs = Math.min(quota.leaseMs, 150_000);
+    reservation = await getSecurityDeps().quotaStore.reserve(user.uid, "image", quota);
 
     const client = getSecurityDeps().openai();
     const imageModel = process.env.OPENAI_IMAGE_MODEL || "gpt-image-1.5";
@@ -1115,7 +1126,7 @@ export async function POST(request: NextRequest) {
     if (acceptedCandidate && acceptedValidation) {
       return NextResponse.json({
         generated: true,
-        master: { dataUrl: acceptedCandidate, url: null, prompt: masterPrompt },
+        master: { dataUrl: await encodeMasterForClient(acceptedCandidate, body.masterWebp), url: null, prompt: masterPrompt },
         masterValidated: true,
         masterNeedsReview: false,
         masterSeverity: acceptedValidation.severity,
@@ -1146,7 +1157,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       generated: true,
-      master: { dataUrl: bestCandidate, url: null, prompt: masterPrompt },
+      master: { dataUrl: bestCandidate && await encodeMasterForClient(bestCandidate, body.masterWebp), url: null, prompt: masterPrompt },
       masterValidated: false,
       masterNeedsReview: true,
       masterSeverity: bestValidation?.severity ?? "hard_fail",

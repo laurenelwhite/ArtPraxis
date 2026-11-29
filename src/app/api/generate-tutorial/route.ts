@@ -98,7 +98,9 @@ export async function POST(request: NextRequest) {
     }
 
     const deps = getSecurityDeps();
-    reservation = await deps.quotaStore.reserve(user.uid, "tutorial", quotaConfigFromEnv());
+    const quota = quotaConfigFromEnv();
+    quota.leaseMs = Math.min(quota.leaseMs, 90_000);
+    reservation = await deps.quotaStore.reserve(user.uid, "tutorial", quota);
 
     const modelStarted = Date.now();
     const response = await deps.openai().responses.parse({

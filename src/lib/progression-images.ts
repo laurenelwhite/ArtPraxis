@@ -1,7 +1,7 @@
 "use client";
 
 import { doc, getDoc, onSnapshot, runTransaction, serverTimestamp, setDoc } from "firebase/firestore";
-import { getDownloadURL, ref, uploadBytes } from "firebase/storage";
+import { getDownloadURL, ref, uploadBytes, uploadBytesResumable } from "firebase/storage";
 import { auth, db, storage } from "@/lib/firebase";
 import { authorizedFetch } from "@/lib/authorized-fetch";
 import {
@@ -725,9 +725,12 @@ async function uploadDataUrl(
   }
 
   const sourceBlob = reusedBlob ?? dataUrlToBlob(dataUrl);
-  let normalized: NormalizedStageImage;
+  let normalized: Pick<NormalizedStageImage, "blob" | "originalBytes" | "quality">;
   try {
-    normalized = await normalizeStageImageForUpload(sourceBlob);
+    normalized = sourceBlob.type === STAGE_UPLOAD_CONTENT_TYPE &&
+      sourceBlob.size > 0 && sourceBlob.size < STAGE_UPLOAD_MAX_BYTES && name === "master"
+      ? { blob: sourceBlob, originalBytes: sourceBlob.size, quality: 0.9 }
+      : await normalizeStageImageForUpload(sourceBlob);
   } catch (error) {
     const alreadyCoded =
       error &&
@@ -828,8 +831,28 @@ async function uploadDataUrl(
   );
 
   const performUpload = async () => {
-    await uploadBytes(object, uploadBlob, { contentType: STAGE_UPLOAD_CONTENT_TYPE });
-    return await getDownloadURL(object);
+    if (name !== "master") {
+      await uploadBytes(object, uploadBlob, { contentType: STAGE_UPLOAD_CONTENT_TYPE });
+      return getDownloadURL(object);
+    }
+
+    const task = uploadBytesResumable(object, uploadBlob, { contentType: STAGE_UPLOAD_CONTENT_TYPE });
+    let timer: number | undefined;
+    try {
+      const timeout = new Promise<never>((_, reject) => {
+        timer = window.setTimeout(() => {
+          reject(new Error("Saving the finished study took too long."));
+          task.cancel();
+        }, 30_000);
+      });
+      const saved = (async () => {
+        await task;
+        return getDownloadURL(object);
+      })();
+      return await Promise.race([saved, timeout]);
+    } finally {
+      window.clearTimeout(timer);
+    }
   };
 
   try {
@@ -1040,6 +1063,7 @@ async function callApi(body: {
   masterImageUrl?: string;
   precedingImageUrl?: string;
   projectId?: string;
+  masterWebp?: boolean;
 }): Promise<ApiResponse> {
   const projectId = body.projectId ?? null;
   logProgression("generation_request_started", {
@@ -1059,6 +1083,7 @@ async function callApi(body: {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         mode: body.mode,
+        masterWebp: body.masterWebp,
         medium: body.medium,
         tutorial: body.tutorial,
         size: body.size,
@@ -1690,6 +1715,7 @@ async function runMaster(
       const apiStarted = Date.now();
       response = await callApi({
         mode: "master",
+        masterWebp: true,
         medium,
         tutorial,
         size: docData.size,
@@ -1826,21 +1852,6 @@ async function runMaster(
       );
     }
 
-    const persistPrepStarted = Date.now();
-    await persist(
-      uid,
-      projectId,
-      {
-        masterStatus: "generating",
-        masterError: null,
-        masterPrompt: response.master.prompt ?? null,
-        masterValidation: validation,
-        masterReviewReasons: reasons,
-      },
-      true,
-    );
-    const persistPrepMs = Date.now() - persistPrepStarted;
-
     let masterImageUrl: string;
     let uploadMs = 0;
     try {
@@ -1914,7 +1925,7 @@ async function runMaster(
       },
       true,
     );
-    const masterPersistMs = persistPrepMs + (Date.now() - persistReadyStarted);
+    const masterPersistMs = Date.now() - persistReadyStarted;
 
     logProgression("master_persisted", {
       projectId,
