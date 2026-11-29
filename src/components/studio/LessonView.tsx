@@ -958,6 +958,20 @@ export function LessonView({ id }: { id: string }) {
               tutorial={tutorial}
               status={status}
               masterImageUrl={finalPaintingUrl}
+              finishedStudyFallback={lessonUi.state === "error" ? (
+                <div className="ap-state ap-state--error" role="status">
+                  <h3 className="ap-state-title">{lessonUi.headline}</h3>
+                  <p className="ap-state-body">{lessonUi.detail}</p>
+                  <button
+                    type="button"
+                    className="btn-solid"
+                    disabled={masterRequestInFlight}
+                    onClick={onRetryGeneration}
+                  >
+                    Retry finished study
+                  </button>
+                </div>
+              ) : undefined}
               onBeginStudy={() => {
                 setLessonEntryMode("study");
                 selectTab("lesson");

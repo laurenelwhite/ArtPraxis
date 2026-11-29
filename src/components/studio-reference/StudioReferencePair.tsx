@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { AppImage } from "@/components/ui/AppImage";
 import { ArtworkFrame } from "@/components/progression/ArtworkFrame";
 import { useStudioReferenceOptional } from "./StudioReferenceContext";
@@ -14,12 +15,14 @@ export function StudioReferencePair({
   title,
   onExpand,
   className,
+  finishedStudyFallback,
 }: {
   referenceUrl?: string | null;
   finalPaintingUrl?: string | null;
   title: string;
   onExpand?: () => void;
   className?: string;
+  finishedStudyFallback?: ReactNode;
 }) {
   const ctx = useStudioReferenceOptional();
   const open = onExpand ?? ctx?.openFullscreen;
@@ -80,9 +83,9 @@ export function StudioReferencePair({
             </button>
           </ArtworkFrame>
         ) : (
-          <div className="studio-ref-empty">
-            Finished study is still being prepared
-          </div>
+          finishedStudyFallback ?? (
+            <div className="studio-ref-empty">Finished study is still being prepared</div>
+          )
         )}
       </figure>
     </div>

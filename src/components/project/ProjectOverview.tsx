@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import {
   formatFullDate,
   formatLessonDate,
@@ -15,12 +16,14 @@ export function ProjectOverview({
   status,
   onBeginStudy,
   masterImageUrl = null,
+  finishedStudyFallback,
 }: {
   summary: LessonSummary;
   tutorial: Tutorial | null;
   status: ProjectStatus;
   onBeginStudy?: () => void;
   masterImageUrl?: string | null;
+  finishedStudyFallback?: ReactNode;
 }) {
   const lang = getMediumLanguage(summary.medium);
   const materials = tutorial?.materials?.filter((m) => m.required !== false).slice(0, 5) ?? [];
@@ -50,6 +53,7 @@ export function ProjectOverview({
           finalPaintingUrl={masterImageUrl}
           title={summary.title}
           className="overview-ref-pair"
+          finishedStudyFallback={finishedStudyFallback}
         />
       </section>
 
@@ -105,9 +109,11 @@ export function ProjectOverview({
           </div>
         ) : null}
 
-        <p className="overview-liberty">
-          Use this painting as your guide, then make the final choices your own.
-        </p>
+        {masterImageUrl && (
+          <p className="overview-liberty">
+            Use the finished {lang.completedWorkNoun} as your guide, then make the final choices your own.
+          </p>
+        )}
 
         <div className="overview-entry">
           <div className="overview-entry-actions">
