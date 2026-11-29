@@ -194,7 +194,7 @@ describe("creator wiring", () => {
     const flow = read("lib/lesson-creation-flow.ts");
     const preflight = creator.indexOf("/api/generation-availability");
     const shell = creator.indexOf("await createLessonShell");
-    const upload = creator.indexOf("await uploadBytes");
+    const upload = creator.indexOf("uploadBytesResumable(");
     assert.ok(preflight !== -1 && preflight < shell && preflight < upload);
     assert.ok(flow.indexOf("deps.preflight") < flow.indexOf("deps.createShell"));
     assert.ok(flow.indexOf("uploadStarted = true") < flow.indexOf("deps.uploadReference"));

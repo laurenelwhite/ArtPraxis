@@ -4,9 +4,9 @@ import { MEDIUM_LABEL } from "@/lib/media";
 
 /** Checklist for new-lesson wait — concurrent study + studio prep, then persist + open. */
 export const CREATOR_WAIT_PIPELINE = [
-  { id: "study", label: "Studying your reference" },
-  { id: "prepare", label: "Preparing your studio" },
-  { id: "build", label: "Building your lesson" },
+  { id: "study", label: "Checking lesson availability" },
+  { id: "prepare", label: "Saving your reference and writing your lesson" },
+  { id: "build", label: "Saving your lesson" },
   { id: "open", label: "Opening your studio" },
 ] as const;
 

@@ -146,6 +146,7 @@ export function LessonLoadingView({
   const fill = expectedWaitFill(elapsedSec, profile);
   const remainingCopy = formatRemainingCopy(elapsedSec, profile);
   const rangeEstimate = estimateProp ?? formatRangeEstimate(profile);
+  const waitStatus = elapsedSec >= profile.slowSec ? "Taking a little longer than usual" : "Creating your lesson…";
 
   const mediumEyebrow =
     medium != null && medium !== ""
@@ -212,19 +213,9 @@ export function LessonLoadingView({
           <p className="atelier-wait-body">{body}</p>
         </header>
 
-        <div className="atelier-pigment-loader" aria-hidden="true">
-          <span className="atelier-pigment-drop is-ochre" />
-          <span className="atelier-pigment-drop is-earth" />
-          <span className="atelier-pigment-drop is-indigo" />
-          <span className="atelier-pigment-spread" />
-        </div>
-        <p className="atelier-pigment-caption" aria-hidden="true">
-          Practice. <span>Progress.</span> Master.
-        </p>
-
-        <div className="atelier-wait-time" aria-label="Expected wait">
+        <div className="atelier-wait-time" aria-label="Lesson wait time">
           <div className="atelier-wait-time-row">
-            <p className="atelier-wait-estimate">{remainingCopy}</p>
+            <p className="atelier-wait-estimate">{isCreating ? waitStatus : remainingCopy}</p>
             <p className="atelier-wait-elapsed" aria-label="Elapsed time">
               <span className="atelier-wait-elapsed-clock">
                 {formatWaitClock(elapsedSec)}
@@ -233,21 +224,21 @@ export function LessonLoadingView({
             </p>
           </div>
           <div
-            className="atelier-wait-track"
+            className={isCreating ? "atelier-wait-track atelier-wait-track--indeterminate" : "atelier-wait-track"}
             role="progressbar"
             aria-valuemin={0}
             aria-valuemax={100}
-            aria-valuenow={Math.round(fill * 100)}
-            aria-valuetext={remainingCopy}
-            aria-label="Expected wait progress"
+            aria-valuenow={isCreating ? undefined : Math.round(fill * 100)}
+            aria-valuetext={isCreating ? undefined : remainingCopy}
+            aria-label={isCreating ? "Creating your lesson" : "Expected wait progress"}
           >
             <span
               className="atelier-wait-track-fill"
-              style={{ width: `${Math.round(fill * 100)}%` }}
+              style={isCreating ? undefined : { width: `${Math.round(fill * 100)}%` }}
               aria-hidden="true"
             />
           </div>
-          <p className="atelier-wait-range">{rangeEstimate}</p>
+          {!isCreating && <p className="atelier-wait-range">{rangeEstimate}</p>}
         </div>
 
         <div className="atelier-wait-now" aria-live="polite" aria-atomic="true">

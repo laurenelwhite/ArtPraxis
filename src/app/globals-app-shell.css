@@ -596,7 +596,7 @@
   box-shadow:none;
 }
 
-/* Approved three-pigment loading experience. */
+/* Lesson generation status panel. */
 .lesson-experience--generating .atelier-wait-panel,
 .creator--generating .atelier-wait-panel{
   position:relative;
@@ -632,64 +632,6 @@
 .creator--generating .atelier-wait-body{
   color:rgba(44,62,86,.78) !important;
 }
-.atelier-pigment-loader{
-  position:relative;
-  display:flex;
-  align-items:center;
-  gap:clamp(14px,2vw,22px);
-  width:min(100%,330px);
-  min-height:82px;
-  margin:var(--ap-space-2) 0 0;
-  padding:var(--ap-space-3) var(--ap-space-5) var(--ap-space-5);
-}
-.atelier-pigment-drop{
-  position:relative;
-  z-index:2;
-  display:block;
-  width:46px;
-  aspect-ratio:1;
-  border-radius:46% 54% 48% 52% / 52% 43% 57% 48%;
-  box-shadow:
-    inset 7px 8px 10px rgba(255,255,255,.24),
-    inset -7px -8px 12px rgba(18,24,28,.24),
-    0 8px 12px rgba(44,62,86,.15);
-  transform:rotate(-8deg);
-}
-.atelier-pigment-drop::after{
-  content:"";
-  position:absolute;
-  inset:9px 10px auto auto;
-  width:11px;
-  height:7px;
-  border-radius:50%;
-  background:rgba(255,255,255,.28);
-  transform:rotate(18deg);
-}
-.atelier-pigment-drop.is-ochre{background:var(--color-yellow-ochre)}
-.atelier-pigment-drop.is-earth{background:var(--color-red-earth);transform:rotate(7deg)}
-.atelier-pigment-drop.is-indigo{background:var(--color-atelier-navy);transform:rotate(-2deg)}
-.atelier-pigment-spread{
-  position:absolute;
-  z-index:1;
-  left:12px;
-  right:0;
-  bottom:12px;
-  height:14px;
-  border-radius:60% 42% 64% 38%;
-  background:linear-gradient(90deg,var(--color-yellow-ochre) 0 30%,var(--color-red-earth) 35% 63%,var(--color-atelier-navy) 68% 100%);
-  opacity:.82;
-  transform:skewX(-12deg) rotate(-1deg);
-  filter:saturate(.92);
-}
-.atelier-pigment-caption{
-  margin:-4px 0 var(--ap-space-1) 18px;
-  color:var(--ap-kit-earth);
-  font-family:var(--serif);
-  font-size:1rem;
-  font-style:italic;
-  letter-spacing:.01em;
-}
-.atelier-pigment-caption span{color:var(--color-brush-brown)}
 .atelier-wait-track{
   background:var(--ap-loading-progress-track) !important;
 }
@@ -707,19 +649,20 @@
   background:var(--ap-loading-tip-background) !important;
 }
 
+/* Show activity without implying that time elapsed equals work completed. */
+.atelier-wait-track--indeterminate .atelier-wait-track-fill{
+  width:32%;
+  margin-inline-start:34%;
+  transition:none;
+}
 @media(prefers-reduced-motion:no-preference){
-  .atelier-pigment-drop{
-    animation:ap-pigment-breathe 2.8s ease-in-out infinite;
+  .atelier-wait-track--indeterminate .atelier-wait-track-fill{
+    margin-inline-start:0;
+    animation:atelier-wait-activity 2.4s ease-in-out infinite alternate;
   }
-  .atelier-pigment-drop.is-earth{animation-delay:.18s}
-  .atelier-pigment-drop.is-indigo{animation-delay:.36s}
 }
-@keyframes ap-pigment-breathe{
-  0%,100%{transform:translateY(0) rotate(-5deg)}
-  50%{transform:translateY(-2px) rotate(1deg)}
-}
-@media(prefers-reduced-motion:reduce){
-  .atelier-pigment-drop{animation:none !important}
+@keyframes atelier-wait-activity{
+  to{transform:translateX(212.5%)}
 }
 @media(max-width:640px){
   .lesson-experience--generating .atelier-wait-panel,

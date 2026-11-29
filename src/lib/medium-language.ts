@@ -546,7 +546,7 @@ const MEDIUM_LANGUAGE: Record<Medium, MediumLanguage> = {
       final: "Final accents",
     },
     preparationDescription: (level) =>
-      `We're studying your reference and building an ${level} pastel lesson focused on value masses, edge, and color temperature.`,
+      `We're studying your reference and building your ${level} pastel lesson focused on value masses, edge, and color temperature.`,
   }),
   charcoal: drawingLike({
     mediumLabel: MEDIUM_LABEL.charcoal,

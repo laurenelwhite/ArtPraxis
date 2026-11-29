@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { getDownloadURL, ref, uploadBytes } from "firebase/storage";
+import { getDownloadURL, ref, uploadBytesResumable } from "firebase/storage";
 import { storage } from "@/lib/firebase";
 import { authorizedFetch } from "@/lib/authorized-fetch";
 import { useAuth } from "@/providers/AuthProvider";
@@ -35,6 +35,8 @@ import { runNewLessonAttempt } from "@/lib/lesson-creation-flow";
 
 const ACCEPTED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_BYTES = MAX_TUTORIAL_UPLOAD_BYTES;
+const TUTORIAL_TIMEOUT_MS = 70_000;
+const REFERENCE_TIMEOUT_MS = 90_000;
 
 function validateImageFile(next: File | null): string | null {
   if (!next) return "Choose an image file to continue.";
@@ -136,10 +138,14 @@ export function LessonCreator() {
         return analysis;
       })();
 
+      // Preflight may block before the tutorial request consumes this promise.
+      void analysisPromise.catch(() => {});
+
       const attempt = await runNewLessonAttempt({
         preflight: async () => {
           const response = await authorizedFetch("/api/generation-availability", {
             cache: "no-store",
+            signal: AbortSignal.timeout(20_000),
           });
           let body: { available?: unknown; error?: unknown } | null = null;
           try {
@@ -162,19 +168,29 @@ export function LessonCreator() {
           }
         },
         requestTutorial: async () => {
-          const analysis = await analysisPromise;
           const t = Date.now();
+          const deadline = AbortSignal.timeout(TUTORIAL_TIMEOUT_MS);
           try {
+            const analysis = await analysisPromise;
             const response = await authorizedFetch("/api/generate-tutorial", {
+              signal: deadline,
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ imageDataUrl: analysis.dataUrl, medium, skillLevel: skill }),
             });
-            const result = await response.json();
-            if (!response.ok) throw new Error(result.error || "Generation failed");
+            const result = await response.json().catch(() => null);
+            if (deadline.aborted || response.status === 504) {
+              throw new Error("Writing your lesson took too long. Try creating it again.");
+            }
+            if (!response.ok || !result?.tutorial) {
+              throw new Error(result?.error || "Could not write your lesson. Try again.");
+            }
             return result.tutorial as Tutorial;
           } catch (error) {
             failedBranches.push("tutorial");
+            if (deadline.aborted) {
+              throw new Error("Writing your lesson took too long. Try creating it again.");
+            }
             throw error;
           } finally {
             timings.tutorialApiMs = Date.now() - t;
@@ -185,8 +201,25 @@ export function LessonCreator() {
           const t = Date.now();
           try {
             const object = ref(storage, `users/${user.uid}/projects/${projectId}/${file.name}`);
-            await uploadBytes(object, file, { contentType: file.type });
-            return await getDownloadURL(object);
+            const upload = uploadBytesResumable(object, file, { contentType: file.type });
+            let timer: number | undefined;
+            try {
+              const deadline = new Promise<never>((_, reject) => {
+                timer = window.setTimeout(() => {
+                  upload.cancel();
+                  reject(new Error("Saving your reference took too long. Check your connection and try again."));
+                }, REFERENCE_TIMEOUT_MS);
+              });
+              return await Promise.race([
+                (async () => {
+                  await upload;
+                  return getDownloadURL(object);
+                })(),
+                deadline,
+              ]);
+            } finally {
+              window.clearTimeout(timer);
+            }
           } catch (error) {
             failedBranches.push("referenceUpload");
             throw error;
@@ -387,7 +420,6 @@ export function LessonCreator() {
           detail={lang.preparationDescription(
             skill === "intermediate" || skill === "advanced" ? skill : "beginner",
           )}
-          estimate="Usually 12–45 seconds"
         />
       </div>
     );

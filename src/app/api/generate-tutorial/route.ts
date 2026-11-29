@@ -136,7 +136,7 @@ export async function POST(request: NextRequest) {
         }
       ],
       text: { format: zodTextFormat(tutorialSchema, "artpraxis_visual_tutorial") }
-    });
+    }, { timeout: 50_000, maxRetries: 0 });
     modelRequestMs = Date.now() - modelStarted;
 
     if (!response.output_parsed) {
@@ -184,6 +184,13 @@ export async function POST(request: NextRequest) {
     }
 
     console.error("Tutorial generation failed", safeErrorDetails(error));
+
+    if (error instanceof OpenAI.APIConnectionTimeoutError) {
+      return NextResponse.json(
+        { error: "Writing your lesson took too long. Try creating it again." },
+        { status: 504 },
+      );
+    }
 
     if (error instanceof OpenAI.APIError) {
       return NextResponse.json(
