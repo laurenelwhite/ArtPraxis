@@ -23,8 +23,8 @@ export function LessonCard({ lesson }: { lesson: LessonSummary }) {
         ) : (
           <span className="lesson-thumb-placeholder">{lesson.medium}</span>
         )}
-        {lesson.status === "generating" && (
-          <span className="lesson-badge">Preparing lesson…</span>
+        {lesson.status !== "ready" && (
+          <span className="lesson-badge">Lesson incomplete</span>
         )}
       </figure>
       <div className="lesson-body">
@@ -33,7 +33,7 @@ export function LessonCard({ lesson }: { lesson: LessonSummary }) {
         <p className="lesson-modified">
           Updated {formatLessonDate(lesson.updatedAt)}
         </p>
-        <StatusPill status={lesson.projectStatus} />
+        {lesson.status === "ready" && <StatusPill status={lesson.projectStatus} />}
       </div>
     </Link>
   );

@@ -13,7 +13,8 @@ function leadActionLabel(status: LessonSummary["projectStatus"]): string {
 /** Most recent project — one composition, one primary path into the lesson. */
 export function LeadProject({ lesson }: { lesson: LessonSummary }) {
   const href = `/studio/lessons/${lesson.id}`;
-  const actionLabel = leadActionLabel(lesson.projectStatus);
+  const incomplete = lesson.status !== "ready";
+  const actionLabel = incomplete ? "View project" : leadActionLabel(lesson.projectStatus);
 
   return (
     <section className="lead-project" aria-label="Latest project">
@@ -30,12 +31,12 @@ export function LeadProject({ lesson }: { lesson: LessonSummary }) {
             />
           ) : (
             <span className="lead-media-empty">
-              {lesson.status === "generating" ? "Preparing lesson…" : lesson.medium}
+              {incomplete ? "Lesson incomplete" : lesson.medium}
             </span>
           )}
         </Link>
         <div className="lead-detail">
-          <StatusPill status={lesson.projectStatus} />
+          {!incomplete && <StatusPill status={lesson.projectStatus} />}
           <h2 className="lead-title">
             <Link href={href}>{lesson.title}</Link>
           </h2>

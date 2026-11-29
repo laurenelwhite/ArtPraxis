@@ -60,11 +60,18 @@ export function LessonCreator() {
   // Invalid values are ignored; a valid value preselects the medium.
   // Captured once at mount so a later manual change is never overwritten.
   const deepLinkMedium = parseMedium(searchParams.get("medium"));
-  const [emailMedium] = useState<Medium | null>(deepLinkMedium);
+  const [emailMedium] = useState<Medium | null>(() =>
+    searchParams.has("skill") ? null : deepLinkMedium,
+  );
 
   const [file, setFile] = useState<File | null>(null);
   const [medium, setMedium] = useState<Medium>(deepLinkMedium ?? "watercolor");
-  const [skill, setSkill] = useState("beginner");
+  const [skill, setSkill] = useState(() => {
+    const requestedSkill = searchParams.get("skill");
+    return requestedSkill === "intermediate" || requestedSkill === "advanced"
+      ? requestedSkill
+      : "beginner";
+  });
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);

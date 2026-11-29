@@ -861,6 +861,31 @@ export function LessonView({ id }: { id: string }) {
   );
 
   const { summary, tutorial } = state;
+  if (summary.status !== "ready" && (!tutorial || !summary.imageUrl)) {
+    return (
+      <section className="ap-state ap-state--empty ap-state--page">
+        <h2 className="ap-state-title">This lesson is incomplete</h2>
+        <p className="ap-state-body">
+          {summary.status === "generating"
+            ? "If the original creation tab is still running, check it first. Otherwise you can start a new lesson with the same settings."
+            : "Lesson creation stopped before everything was saved. You can start a new lesson with the same settings."}
+        </p>
+        <div className="ap-state-actions">
+          <Link
+            href={{
+              pathname: "/studio/new",
+              query: { medium: summary.medium, skill: summary.skillLevel },
+            }}
+            className="btn-solid"
+          >
+            Start a new lesson
+          </Link>
+          <Link href="/studio" className="btn-ghost">Return to studio</Link>
+        </div>
+      </section>
+    );
+  }
+
   // Keep the accepted/prior Final Painting visible during regeneration.
   // Do not blank the dock when masterStatus briefly reads "generating".
   const showMaster = Boolean(
