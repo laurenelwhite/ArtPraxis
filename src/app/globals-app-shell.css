@@ -386,17 +386,6 @@
   padding:0 0 14px;
   border-bottom:1px solid var(--ap-kit-rule);
 }
-.lesson-shell-head::after{
-  content:"";
-  position:absolute;
-  left:0;
-  bottom:-3px;
-  width:clamp(64px,10vw,120px);
-  height:6px;
-  background:url("/brand/brush-stroke-navy.svg") left center / 100% 100% no-repeat;
-  transform:rotate(-.4deg);
-  opacity:.55;
-}
 .lesson-shell-copy{
   max-width:46rem;
   gap:6px;

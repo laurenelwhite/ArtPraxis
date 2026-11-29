@@ -280,9 +280,9 @@ export function LessonView({ id }: { id: string }) {
       } else if (
         p &&
         p.masterStatus !== "needsReview" &&
-        p.masterStatus !== "generating" &&
-        !previewUrlRef.current
+        p.masterStatus !== "generating"
       ) {
+        revokePreview();
         masterUrlRef.current = null;
         setMasterImageUrl(null);
       }

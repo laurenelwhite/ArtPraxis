@@ -159,10 +159,15 @@ export function ratioForFile(file: File): Promise<number> {
 export function ratioForImageUrl(url: string): Promise<number> {
   return new Promise((resolve) => {
     const img = new Image();
-    img.onload = () => {
-      resolve(img.naturalHeight > 0 ? img.naturalWidth / img.naturalHeight : 1);
+    const finish = (ratio: number) => {
+      window.clearTimeout(timer);
+      img.onload = null;
+      img.onerror = null;
+      resolve(ratio);
     };
-    img.onerror = () => resolve(1);
+    const timer = window.setTimeout(() => finish(1), 2_000);
+    img.onload = () => finish(img.naturalHeight > 0 ? img.naturalWidth / img.naturalHeight : 1);
+    img.onerror = () => finish(1);
     img.src = url;
   });
 }
@@ -1044,10 +1049,13 @@ async function callApi(body: {
     hasMaster: Boolean(body.masterImageUrl),
   });
 
+  const deadline = body.mode === "master" ? AbortSignal.timeout(115_000) : undefined;
   let res: Response;
+  let rawText: string;
   try {
     res = await authorizedFetch("/api/generate-stage-images", {
       method: "POST",
+      signal: deadline,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         mode: body.mode,
@@ -1060,7 +1068,13 @@ async function callApi(body: {
         precedingImageUrl: body.precedingImageUrl,
       }),
     });
+    rawText = await res.text();
   } catch (networkError) {
+    if (deadline?.aborted) {
+      throw new ProgressionApiError("Preparing the finished study took too long. You can retry from this lesson.", {
+        code: "ERR_MASTER_TIMEOUT", retryable: true, status: 504,
+      });
+    }
     const normalized = normalizeProgressionError(networkError, {
       operation: "generate-stage-images-api",
       stageId: body.stageId,
@@ -1085,7 +1099,6 @@ async function callApi(body: {
     });
   }
 
-  const rawText = await res.text();
   if (!res.ok) {
     const fallbackMessage =
       body.mode === "master" ? ERR_MASTER_GENERATE : ERR_STAGE_GENERATE;
@@ -1734,7 +1747,10 @@ async function runMaster(
         };
       }
 
-      const masterError = safety ? MSG_IMAGE_SAFETY_REVIEW : ERR_MASTER_GENERATE;
+      const publicMasterErrors = ["ERR_MASTER_TIMEOUT", "ERR_QUOTA_EXCEEDED", "ERR_TOO_MANY_CONCURRENT"];
+      const masterError = safety
+        ? MSG_IMAGE_SAFETY_REVIEW
+        : publicMasterErrors.includes(normalized.code ?? "") ? normalized.message : ERR_MASTER_GENERATE;
       const masterStatus: GenerationStatus = "failed";
       await persist(
         uid,
@@ -1772,8 +1788,8 @@ async function runMaster(
         );
         return { ...docData, masterImageUrl: priorMasterUrl, masterStatus: restoreStatus, masterError: null };
       }
-      await persist(uid, projectId, { masterStatus: "pending" }, true);
-      return { ...docData, masterStatus: "pending" };
+      await persist(uid, projectId, { masterStatus: "failed", masterError: ERR_MASTER_GENERATE }, true);
+      return { ...docData, masterStatus: "failed", masterError: ERR_MASTER_GENERATE };
     }
 
     logProgression("master_response_received", {

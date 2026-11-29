@@ -248,6 +248,7 @@ async function edit(
   size: Size,
   inputLog?: PreparedImage["meta"][],
   fidelityMode: "auto" | "high" | "low" | "omit" = "auto",
+  signal?: AbortSignal,
 ): Promise<string | null> {
   // Multi-image progressive edits: omit high fidelity so the finished master
   // guide cannot become the locked geometry source. Single-image master/sketch
@@ -293,7 +294,7 @@ async function edit(
     n: 1,
   };
   if (fidelity) params.input_fidelity = fidelity;
-  const result = await client.images.edit(params as Parameters<OpenAI["images"]["edit"]>[0]);
+  const result = await client.images.edit(params as Parameters<OpenAI["images"]["edit"]>[0], { signal });
   if (!("data" in result)) {
     throw new Error("Unexpected streaming response from images.edit");
   }
@@ -339,6 +340,7 @@ async function validateComposition(
   label: string,
   attempt: number,
   stageId: StageId | "master" = "master",
+  signal?: AbortSignal,
 ): Promise<CompositionValidation> {
   let validation: CompositionValidation;
   let rawModelResponse: unknown = null;
@@ -360,7 +362,7 @@ async function validateComposition(
           ],
         },
       ],
-    });
+    }, { signal });
     const txt = res.choices[0]?.message?.content ?? "{}";
     try {
       rawModelResponse = JSON.parse(txt);
@@ -960,6 +962,8 @@ export async function POST(request: NextRequest) {
     referenceNormalizeMs = reference.normalizeMs ?? 0;
     const masterPrompt = buildMasterPrompt(tutorial, medium);
 
+    const masterDeadline = AbortSignal.timeout(95_000);
+    const masterClient = client.withOptions({ maxRetries: 0, timeout: 95_000 });
     let bestCandidate: string | null = null;
     let bestValidation: CompositionValidation | null = null;
     let bestScore = -Infinity;
@@ -967,13 +971,13 @@ export async function POST(request: NextRequest) {
     let acceptedCandidate: string | null = null;
     let attemptCount = 0;
 
-    for (let attempt = 0; attempt <= MASTER_MAX_RETRIES; attempt++) {
+    for (let attempt = 0; attempt <= MASTER_MAX_RETRIES && !masterDeadline.aborted; attempt++) {
       attemptCount = attempt + 1;
       let candidate: string | null = null;
       try {
         // Reuse the already-fetched reference file for every attempt in this request.
         const editStarted = Date.now();
-        candidate = await edit(client, imageModel, [reference.file], masterPrompt, imageSize);
+        candidate = await edit(masterClient, imageModel, [reference.file], masterPrompt, imageSize, undefined, "auto", masterDeadline);
         editMs += Date.now() - editStarted;
       } catch (err) {
         const requestID =
@@ -1026,12 +1030,14 @@ export async function POST(request: NextRequest) {
       // I/O tasks — do not Promise.all them without changing retry semantics.
       const validationStarted = Date.now();
       const validation = await validateComposition(
-        client,
+        masterClient,
         visionModel,
         reference.dataUrl,
         candidate,
         "master",
         attempt,
+        "master",
+        AbortSignal.any([masterDeadline, AbortSignal.timeout(12_000)]),
       );
       validationMs += Date.now() - validationStarted;
 
@@ -1092,6 +1098,13 @@ export async function POST(request: NextRequest) {
     );
 
     if (!bestCandidate && !acceptedCandidate) {
+      if (masterDeadline.aborted) {
+        return apiErrorResponse(504, {
+          error: "Preparing the finished study took too long. You can retry from this lesson.",
+          code: "ERR_MASTER_TIMEOUT",
+          retryable: true,
+        });
+      }
       return apiErrorResponse(502, {
         error: "Image generation temporarily failed.",
         code: "ERR_MASTER_GENERATE",
