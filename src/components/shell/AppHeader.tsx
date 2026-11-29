@@ -65,7 +65,7 @@ export function AppHeader({ accountLabel }: { accountLabel: string }) {
   return (
     <>
       <header className={["app-header", menuOpen ? "is-menu-open" : null].filter(Boolean).join(" ")} role="banner">
-        <Link href="/studio" className="app-header-brand" aria-label="ArtPraxis studio">
+        <Link href="/" className="app-header-brand" aria-label="ArtPraxis home">
           <ArtPraxisLogo
             variant="navigation"
             size="navigationDesktop"
