@@ -292,7 +292,7 @@ export function LessonView({ id }: { id: string }) {
     };
   }, [user, authLoading, id, revokePreview]);
 
-  const startMasterGeneration = useCallback(async () => {
+  const startMasterGeneration = useCallback(async (retryFailed = false) => {
     if (!user || !state?.tutorial || !state.summary.medium || !state.summary.imageUrl) {
       return;
     }
@@ -346,7 +346,7 @@ export function LessonView({ id }: { id: string }) {
         size,
         onMasterCandidate,
         inMemoryMasterUrl: null,
-        forceRegenerate: staleGenerating,
+        forceRegenerate: staleGenerating || (retryFailed && !validMaster),
       });
 
       console.warn(JSON.stringify({
@@ -392,7 +392,7 @@ export function LessonView({ id }: { id: string }) {
             ) {
               return;
             }
-            void startMasterGeneration();
+            void startMasterGeneration(retryFailed);
           }, Math.min(2_000 * attempt, 10_000));
         } else {
           setGenerationError(
@@ -715,7 +715,7 @@ export function LessonView({ id }: { id: string }) {
   function onRetryGeneration() {
     setGenerationError(null);
     startedProjectRef.current = null;
-    void startMasterGeneration();
+    void startMasterGeneration(true);
   }
 
   async function changeStatus(next: ProjectStatus) {
@@ -968,7 +968,7 @@ export function LessonView({ id }: { id: string }) {
                     disabled={masterRequestInFlight}
                     onClick={onRetryGeneration}
                   >
-                    Retry finished study
+                    {masterRequestInFlight ? "Retrying finished study…" : "Retry finished study"}
                   </button>
                 </div>
               ) : undefined}
