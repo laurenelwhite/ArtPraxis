@@ -7,16 +7,45 @@ import { AppImage } from "@/components/ui/AppImage";
 import { inspirationGallery } from "@/lib/inspiration";
 import { Term } from "@/components/vocabulary/Term";
 
-// Demonstrates the product: one reference resolving through the six stages.
+const gullDemoPath = "/images/gull-watercolor";
 const demoStages = [
-  { label: "Place the shape", src: "/images/lesson-demo/01-place-the-shape.webp" },
-  { label: "Group the values", src: "/images/lesson-demo/02-group-the-values.webp" },
-  { label: "Lay the first wash", src: "/images/lesson-demo/03-lay-first-wash.webp" },
-  { label: "Build the form", src: "/images/lesson-demo/04-build-the-form.webp" },
-  { label: "Deepen and refine", src: "/images/lesson-demo/05-deepen-and-refine.webp" },
-  { label: "Add final accents", src: "/images/lesson-demo/06-add-final-accents.webp" },
+  {
+    label: "Pencil layout",
+    src: "01-pencil-layout.webp",
+    alt: "Light pencil outlines of the gull, horizon, surf, and shoreline on bare paper",
+    instructions: "Mark the high horizon, two surf bands, and the angle of the shoreline lightly. Block in the gull’s head, body, folded wing, and tail. Check the beak angle and mark where the feet meet the sand.",
+  },
+  {
+    label: "Sea and reflected light",
+    src: "02-sea-and-reflected-light.webp",
+    alt: "Pale blue-gray sea and peach reflected light with the gull and dry beach left as bare paper",
+    instructions: "Reserve the gull. Lay a dilute ultramarine wash muted with burnt sienna over the damp sea area. Leave broken paper whites for foam. Add a pale yellow ochre and rose wash across the wet sand and let it dry.",
+  },
+  {
+    label: "Beach and breakers",
+    src: "03-beach-and-breakers.webp",
+    alt: "Completed beach and surf washes surrounding the unpainted gull silhouette",
+    instructions: "Brush in a broad burnt sienna and ultramarine beach wash, lighter by the water and deeper toward the foreground. Add a few broken blue-gray shadows under the breakers. Soften selected edges with a clean damp brush.",
+  },
+  {
+    label: "Model the gull",
+    src: "04-model-the-gull.webp",
+    alt: "The gull modeled with a soft blue-gray neck shadow and broad wing washes",
+    instructions: "Preserve the lightest feathers as bare paper. Glaze a cool blue-gray neck shadow and paint the wing in broad shapes, leaving a few pale tips. Add dilute yellow ochre to the beak and muted rose-gray to the legs.",
+  },
+  {
+    label: "Anchor and refine",
+    src: "05-anchor-and-refine.webp",
+    alt: "Defined eye, dark tail, and contact shadow beneath the gull’s feet",
+    instructions: "Deepen the tail and the folded wing overlap. Use the small round for the eye and beak division. Set the feet into a short contact shadow, then add a few broken drybrush marks in the foreground sand.",
+  },
+  {
+    label: "Finish the watercolor",
+    src: "06-finished-watercolor.webp",
+    alt: "Finished watercolor with a softly painted shoreline, drybrush sand, and crisp detail near the gull’s face",
+    instructions: "Keep the sharpest detail near the face. Add a few final drybrush or foam accents, then check that the surf recedes, the reflected light reads, and the bird feels grounded.",
+  },
 ];
-const demoReference = "/images/inspiration/artpraxis-demo.webp";
 
 const lessonContents = [
   {
@@ -110,36 +139,60 @@ export default function Home() {
         </div>
       </section>
 
-      <figure className="home-demo" id="how">
-        <div className="home-demo-hero">
-          <AppImage
-            src={demoReference}
-            alt="Reference photo being turned into a guided atelier lesson"
-            width={900}
-            height={506}
-            sizes="(max-width: 900px) 100vw, 900px"
-            priority
-          />
-          <figcaption>One reference. Six progressive studies — from first structure to final accents.</figcaption>
+      <section className="home-demo" id="how" aria-labelledby="home-demo-title">
+        <div className="home-section-intro">
+          <p className="eyebrow">Intermediate watercolor lesson</p>
+          <h2 className="display-sm" id="home-demo-title">A gull at the water’s edge</h2>
+          <p>Follow a shoreline photograph through six washes and drawing stages. The study uses broad brushwork, paper whites, and a few sharp details to bring the gull into focus.</p>
         </div>
-        <ol className="home-demo-strip" aria-label="The six stages">
-          {demoStages.map((s, i) => (
-            <li key={s.label}>
+        <div className="home-demo-comparison">
+          <figure className="home-demo-hero">
+            <AppImage
+              src={`${gullDemoPath}/reference.webp`}
+              alt="A gull on dark sand in front of breaking surf and peach reflected light"
+              width={1200}
+              height={904}
+              sizes="(max-width: 640px) 100vw, 50vw"
+            />
+            <figcaption>Reference photograph by Lauren White</figcaption>
+          </figure>
+          <figure className="home-demo-hero">
+            <AppImage
+              src={`${gullDemoPath}/${demoStages[5].src}`}
+              alt={demoStages[5].alt}
+              width={1200}
+              height={900}
+              sizes="(max-width: 640px) 100vw, 50vw"
+            />
+            <figcaption>Finished watercolor study</figcaption>
+          </figure>
+        </div>
+        <ol className="home-demo-strip" aria-label="The six watercolor stages">
+          {demoStages.map((stage, index) => (
+            <li key={stage.src}>
               <span className="home-demo-thumb">
                 <AppImage
-                  src={s.src}
-                  alt={`${s.label} stage`}
+                  src={`${gullDemoPath}/${stage.src}`}
+                  alt={stage.alt}
                   fill
-                  sizes="120px"
-                  style={{ objectFit: "cover" }}
+                  sizes="(max-width: 640px) 33vw, 16vw"
                 />
-                <span className="home-demo-num" aria-hidden="true">{i + 1}</span>
+                <span className="home-demo-num" aria-hidden="true">{index + 1}</span>
               </span>
-              <span className="home-demo-label">{s.label}</span>
+              <span className="home-demo-label">{stage.label}</span>
             </li>
           ))}
         </ol>
-      </figure>
+        <details className="home-demo-plan">
+          <summary>Read the full painting lesson</summary>
+          <p><strong>Materials:</strong> 9 × 12 in. 140 lb cold-pressed watercolor paper, HB pencil, a flat wash brush, a medium round, and a small pointed round. Use ultramarine blue, burnt sienna, yellow ochre, and quinacridone rose. Allow about 2½–3 hours, including drying.</p>
+          <ol>
+            {demoStages.map((stage) => (
+              <li key={stage.src}><strong>{stage.label}.</strong> {stage.instructions}</li>
+            ))}
+          </ol>
+        </details>
+      </section>
 
       <hr className="rule" />
 

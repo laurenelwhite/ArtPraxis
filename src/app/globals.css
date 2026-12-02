@@ -1384,16 +1384,24 @@ body:has(.creator--atelier) .lesson-ref-dock-fab,
 .home-cta .btn-ghost{background:transparent}
 
 .home-demo{margin:34px 0 0;display:grid;gap:20px}
-.home-demo-hero{margin:0;position:relative}
-.home-demo-hero img{width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;border-radius:var(--r-lg);border:1px solid var(--hairline);display:block}
+.home-demo-comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.home-demo-hero{margin:0}
+.home-demo-hero img{width:100%;height:auto;aspect-ratio:4/3;object-fit:contain;border-radius:var(--r-lg);border:1px solid var(--hairline);display:block}
 .home-demo-hero figcaption{font-family:var(--serif);font-style:italic;font-size:1.05rem;color:var(--ink-2);text-align:center;margin-top:14px}
 .home-demo-strip{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(6,1fr);gap:12px}
 .home-demo-strip li{display:grid;gap:8px;justify-items:center;text-align:center}
-.home-demo-thumb{position:relative;width:100%;aspect-ratio:3/2;border-radius:var(--r);overflow:hidden;border:1px solid var(--hairline)}
-.home-demo-thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.home-demo-thumb{position:relative;width:100%;aspect-ratio:4/3;border-radius:var(--r);overflow:hidden;border:1px solid var(--hairline)}
+.home-demo-thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .home-demo-num{position:absolute;left:6px;top:6px;display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:color-mix(in srgb, var(--color-indigo) 78%, transparent);color:var(--brand-ivory);font-family:var(--serif);font-size:.72rem}
 .home-demo-label{font-size:.74rem;font-weight:500;color:var(--ink-2)}
-@media(max-width:640px){.home-demo-strip{grid-template-columns:repeat(3,1fr)}}
+.home-demo-plan{border-top:1px solid var(--hairline);padding-top:10px}
+.home-demo-plan summary{cursor:pointer;font-weight:600;padding-block:10px}
+.home-demo-plan ol{padding-inline-start:1.5rem}
+.home-demo-plan li+li{margin-top:.7rem}
+@media(max-width:640px){
+  .home-demo-comparison{grid-template-columns:1fr}
+  .home-demo-strip{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
 
 .rule{margin:56px 0}
 
