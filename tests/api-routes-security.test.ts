@@ -671,3 +671,71 @@ describe("GET /api/image-proxy", () => {
     assert.equal((await res.arrayBuffer()).byteLength, 4);
   });
 });
+
+describe("master image generation with a simulated provider (no paid calls)", () => {
+  const reference = storageUrl("users/user-a/projects/p1/reference.jpg");
+  function request(signal?: AbortSignal) {
+    return new NextRequest("http://localhost/api/generate-stage-images", {
+      method: "POST",
+      headers: { authorization: `Bearer ${TOKEN_A}`, "content-type": "application/json" },
+      body: JSON.stringify({ medium: "watercolor", tutorial: validTutorial(), mode: "master", referenceImageUrl: reference, masterWebp: true }),
+      signal,
+    });
+  }
+
+  async function fakeProvider(edit: (signal: AbortSignal) => Promise<unknown>) {
+    const sharp = (await import("sharp")).default;
+    const png = await sharp({ create: { width: 32, height: 24, channels: 3, background: "#eeddbb" } }).png().toBuffer();
+    globalThis.fetch = (async () => new Response(new Uint8Array(png), { headers: { "content-type": "image/png" } })) as typeof fetch;
+    const client = {
+      withOptions() { return client; },
+      images: { edit: async (_params: unknown, opts: { signal: AbortSignal }) => {
+        openaiCalls++;
+        const result = await edit(opts.signal);
+        return result ?? { data: [{ b64_json: png.toString("base64") }] };
+      } },
+      chat: { completions: { create: async () => ({
+        choices: [{ message: { content: JSON.stringify({
+          verdict: "accept", severity: "pass", reasons: [],
+          checks: { crop: "pass", aspectRatio: "pass", subjectCount: "pass", subjectPlacement: "pass", perspective: "pass", horizon: "pass", embeddedText: "pass" },
+          horizonApplicability: "not_applicable",
+        }) } }],
+      }) } },
+    };
+    setSecurityDepsForTesting({
+      verifyIdToken: async () => ({ uid: "user-a" }),
+      quotaStore,
+      openai: () => client as unknown as OpenAI,
+    });
+    process.env.ENABLE_STAGE_IMAGE_GEN = "true";
+  }
+  afterEach(() => { process.env.ENABLE_STAGE_IMAGE_GEN = "false"; });
+
+  it("returns an encoded WebP, measured component timings and releases quota", async () => {
+    await fakeProvider(async () => { await new Promise(resolve => setTimeout(resolve, 35)); });
+    const res = await routes.stages.POST(request());
+    const json = await res.json();
+    assert.equal(res.status, 200);
+    assert.equal(json.generated, true);
+    assert.match(json.master.dataUrl, /^data:image\/webp;base64,/);
+    assert.ok(json.timing.editMs >= 30);
+    assert.ok(json.timing.totalMs >= json.timing.editMs);
+    assert.equal(json.timing.attempts, 1);
+    assert.equal(openaiCalls, 1);
+    assert.deepEqual(quotaStore.state.get("user-a")?.inflight, {});
+    console.info("mock master timing (ms)", json.timing);
+  });
+
+  it("propagates browser cancellation, returns a timeout, and frees quota", async () => {
+    const abort = new AbortController();
+    await fakeProvider(signal => new Promise((_, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      setTimeout(() => abort.abort(), 20);
+    }));
+    const res = await routes.stages.POST(request(abort.signal));
+    assert.equal(res.status, 504);
+    assert.equal((await res.json()).code, "ERR_MASTER_TIMEOUT");
+    assert.equal(openaiCalls, 1);
+    assert.deepEqual(quotaStore.state.get("user-a")?.inflight, {});
+  });
+});

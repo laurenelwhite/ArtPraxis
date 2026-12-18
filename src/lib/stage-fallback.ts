@@ -16,7 +16,8 @@ export async function toDataUrl(src: string): Promise<string> {
   if (src.startsWith("data:")) return src;
 
   async function fetchImage(url: string, viaProxy = false): Promise<Blob> {
-    const response = viaProxy ? await authorizedFetch(url) : await fetch(url);
+    const signal = AbortSignal.timeout(viaProxy ? 25_000 : 10_000);
+    const response = viaProxy ? await authorizedFetch(url, { signal }) : await fetch(url, { signal });
 
     if (!response.ok) {
       throw new Error(
@@ -44,9 +45,8 @@ export async function toDataUrl(src: string): Promise<string> {
       blob = await fetchImage(proxyUrl, true);
     } catch (proxyError) {
       console.error("[stage-fallback] Image conversion failed", {
-        src,
-        directError,
-        proxyError,
+        directError: directError instanceof Error ? directError.name : "unknown",
+        proxyError: proxyError instanceof Error ? proxyError.name : "unknown",
       });
 
       throw new Error("Could not load an image for a stage preview.");

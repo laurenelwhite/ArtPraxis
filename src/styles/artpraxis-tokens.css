@@ -9,11 +9,11 @@
   /* Foundational color tokens */
   --ap-color-paper-canvas:#f8f4ed;
   --ap-color-paper-elevated:#fbf8f2;
-  --ap-color-paper-inset:#f2ece3;
+  --ap-color-paper-inset:var(--artpraxis-warm-white);
   --ap-color-paper-muted:#e9e0d4;
-  --ap-color-ink-primary:#1e1c19;
+  --ap-color-ink-primary:var(--artpraxis-indigo);
   --ap-color-ink-secondary:#4f5963;
-  --ap-color-ink-muted:#8a8278;
+  --ap-color-ink-muted:#645c52;
   --ap-color-ink-faint:rgba(42, 35, 27, 0.08);
   --ap-color-ultramarine-primary:#415d8c;
   --ap-color-ultramarine-hover:#223246;
@@ -23,7 +23,7 @@
   --ap-color-sienna:#a45e32;
   --ap-color-olive:#69735f;
   --ap-color-graphite:#1e1c19;
-  --ap-color-brass:#daa35a;
+  --ap-color-brass:var(--artpraxis-yellow-ochre);
   --ap-color-border-subtle:#ded7cc;
   --ap-color-border-standard:#bdb4a7;
   --ap-color-border-strong:rgba(44, 62, 86, 0.22);
@@ -31,7 +31,7 @@
   --ap-color-selection:rgba(65, 93, 140, 0.14);
   --ap-color-success:#69735f;
   --ap-color-warning:#daa35a;
-  --ap-color-danger:#a24a3a;
+  --ap-color-danger:var(--artpraxis-red-earth);
   --ap-color-informational:#415d8c;
 
   /* Typography tokens */
@@ -482,10 +482,10 @@
   --ap-mobile-panel-max-height:min(84dvh, 820px);
 
   /* Approved primitive aliases kept for compatibility */
-  --color-indigo:#2c3e56;
-  --color-red-earth:#a24a3a;
-  --color-warm-white:#f2ece3;
-  --color-atelier-navy:#2c3e56;
+  --color-indigo:var(--artpraxis-indigo);
+  --color-red-earth:var(--artpraxis-red-earth);
+  --color-warm-white:var(--artpraxis-warm-white);
+  --color-atelier-navy:var(--artpraxis-indigo);
   --color-atelier-navy-hover:#223246;
   --color-atelier-navy-active:#192737;
   --color-atelier-navy-soft:#e4e7ea;

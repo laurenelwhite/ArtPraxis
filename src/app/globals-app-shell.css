@@ -888,3 +888,22 @@
     min-width:var(--ap-mobile-control-min-height);
   }
 }
+
+
+/* Release accessibility: preserve the approved paper/ink palette and make
+   interactive controls usable at phone widths and with keyboard navigation. */
+:where(.lesson-shell, .app-header, .auth-panel, .studio-ref-pair) :is(button, a, input, select, textarea):focus-visible {
+  outline: 2px solid var(--artpraxis-indigo);
+  outline-offset: 3px;
+}
+@media (pointer: coarse) {
+  :is(.primary, .secondary, .btn-solid, .btn-ghost, .ap-button-primary, .ap-button-secondary, .project-tab, .app-header-cta) {
+    min-height: 44px;
+  }
+}
+.studio-ref-empty[role="status"] { padding: 16px; text-align: center; }
+.studio-ref-empty[role="status"] p { margin: 6px 0; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}

@@ -54,6 +54,19 @@ export function isRegenerationInFlight(
   );
 }
 
+/** A vanished client cannot keep the regeneration UI busy forever. */
+export function recoverAbandonedRegeneration(
+  state: FinalPaintingRegenerationState,
+  lease: { expiresAt?: number } | null | undefined,
+  startedAt: number | null,
+  now = Date.now(),
+): FinalPaintingRegenerationState {
+  if (!isRegenerationBusy(state)) return state;
+  // Older queued records may briefly have no lease while acquiring it.
+  if (lease && typeof lease.expiresAt === "number") return lease.expiresAt <= now ? "error" : state;
+  return startedAt === null || now - startedAt >= 120_000 ? "error" : state;
+}
+
 /** Map machine state → which checklist step is active (indeterminate, not %). */
 export function checklistPhaseForState(
   state: FinalPaintingRegenerationState,

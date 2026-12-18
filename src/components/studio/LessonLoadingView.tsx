@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { AppImage } from "@/components/ui/AppImage";
 import {
   getCreatorPipeline,
@@ -12,12 +12,9 @@ import {
   CREATE_WAIT,
   MASTER_WAIT,
   creatingPipelineIndex,
-  expectedWaitFill,
-  formatRangeEstimate,
   formatRemainingCopy,
   formatWaitClock,
   getMasterWaitPipeline,
-  masterPipelineIndex,
   type WaitTimingProfile,
 } from "@/lib/generation-wait";
 
@@ -135,7 +132,7 @@ export function LessonLoadingView({
   const isCreating = mode === "creating";
   const timedIndex = isCreating
     ? creatingPipelineIndex(elapsedSec)
-    : masterPipelineIndex(elapsedSec);
+    : 1;
   const activeIndex =
     typeof activeStepIndex === "number"
       ? Math.max(0, Math.min(steps.length - 1, activeStepIndex))
@@ -143,9 +140,9 @@ export function LessonLoadingView({
   const activeStep = steps[activeIndex] ?? steps[0];
   const tip = tips[tipIndex] ?? tips[0];
   const level = parseSkill(skillLevel);
-  const fill = expectedWaitFill(elapsedSec, profile);
-  const remainingCopy = formatRemainingCopy(elapsedSec, profile);
-  const rangeEstimate = estimateProp ?? formatRangeEstimate(profile);
+  const remainingCopy = isMaster
+    ? (elapsedSec >= profile.slowSec ? "Taking longer than usual — still working" : "Preparing your study…")
+    : formatRemainingCopy(elapsedSec, profile);
   const waitStatus = elapsedSec >= profile.slowSec ? "Taking a little longer than usual" : "Creating your lesson…";
 
   const mediumEyebrow =
@@ -167,8 +164,8 @@ export function LessonLoadingView({
       ? lang.preparationDescription(level)
       : `Translating your reference into a finished ${lang.completedWorkNoun} while preserving composition and placement.`);
 
-  const headingId = "atelier-wait-heading";
-  const nowId = "atelier-wait-now-label";
+  const headingId = useId();
+  const nowId = useId();
 
   return (
     <section
@@ -224,21 +221,18 @@ export function LessonLoadingView({
             </p>
           </div>
           <div
-            className={isCreating ? "atelier-wait-track atelier-wait-track--indeterminate" : "atelier-wait-track"}
+            className="atelier-wait-track atelier-wait-track--indeterminate"
             role="progressbar"
             aria-valuemin={0}
             aria-valuemax={100}
-            aria-valuenow={isCreating ? undefined : Math.round(fill * 100)}
-            aria-valuetext={isCreating ? undefined : remainingCopy}
-            aria-label={isCreating ? "Creating your lesson" : "Expected wait progress"}
+            aria-label={isCreating ? "Creating your lesson" : "Preparing your finished study"}
           >
             <span
               className="atelier-wait-track-fill"
-              style={isCreating ? undefined : { width: `${Math.round(fill * 100)}%` }}
               aria-hidden="true"
             />
           </div>
-          {!isCreating && <p className="atelier-wait-range">{rangeEstimate}</p>}
+          {!isCreating && <p className="atelier-wait-range">{estimateProp ?? "Image preparation may take a few minutes."}</p>}
         </div>
 
         <div className="atelier-wait-now" aria-live="polite" aria-atomic="true">
@@ -248,7 +242,7 @@ export function LessonLoadingView({
           </p>
         </div>
 
-        <ol className="atelier-pipeline" aria-label="Lesson generation progress">
+        {typeof activeStepIndex === "number" ? <ol className="atelier-pipeline" aria-label="Lesson generation progress">
           {steps.map((step, index) => {
             const state = stepState(index, activeIndex);
             return (
@@ -283,7 +277,7 @@ export function LessonLoadingView({
               </li>
             );
           })}
-        </ol>
+        </ol> : null}
 
         {tip && tipRevealed ? (
           <aside

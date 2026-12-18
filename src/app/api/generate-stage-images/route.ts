@@ -47,6 +47,7 @@ import {
 } from "@/lib/server/read-json-body";
 import { authenticateRequest } from "@/lib/server/api-auth";
 import { quotaConfigFromEnv, type Reservation } from "@/lib/server/generation-quota";
+import { GENERATION_BUDGETS, hasTimeForAnotherEdit, remainingBudgetMs } from "@/lib/generation-budgets";
 import { fetchStorageImage } from "@/lib/server/safe-image-fetch";
 import { getSecurityDeps, isPaidStageImageGenerationEnabled } from "@/lib/server/security-deps";
 import { allowedStorageBuckets, validateStorageImageUrl } from "@/lib/server/storage-url";
@@ -113,7 +114,6 @@ const bodySchema = z.object({
 type Size = z.infer<typeof sizeSchema>;
 type FileLike = Awaited<ReturnType<typeof toFile>>;
 
-const GEN_ENABLED = isPaidStageImageGenerationEnabled(process.env.ENABLE_STAGE_IMAGE_GEN);
 // Master retries unchanged (validation still retries). Stage AI retries default
 // to 1 so progression / sketch failures can recover once.
 const MASTER_MAX_RETRIES = Math.max(0, Number(process.env.MASTER_GEN_MAX_RETRIES ?? 1));
@@ -154,8 +154,9 @@ async function bufferToPrepared(
   role: string,
   filename: string,
 ): Promise<PreparedImage> {
-  const { data: normalizedBuffer, info } = await sharp(buffer)
+  const { data: normalizedBuffer, info } = await sharp(buffer, { limitInputPixels: 40_000_000 })
     .rotate()
+    .resize({ width: 2048, height: 2048, fit: "inside", withoutEnlargement: true })
     .toColourspace("srgb")
     .flatten({ background: "#ffffff" })
     .png()
@@ -175,9 +176,9 @@ async function bufferToPrepared(
   };
 }
 
-async function urlToParts(url: string, name: string): Promise<PreparedImage> {
+async function urlToParts(url: string, name: string, signal?: AbortSignal): Promise<PreparedImage> {
   const fetchStarted = Date.now();
-  const { buffer } = await fetchStorageImage(url);
+  const { buffer } = await fetchStorageImage(url, { timeoutMs: GENERATION_BUDGETS.referenceFetchMs, signal });
   const fetchMs = Date.now() - fetchStarted;
   const normalizeStarted = Date.now();
   const prepared = await bufferToPrepared(buffer, name, `${name}.png`);
@@ -185,7 +186,7 @@ async function urlToParts(url: string, name: string): Promise<PreparedImage> {
 }
 
 /** Request-scoped buffer cache — reuse identical URLs within one POST. */
-function createRequestImageCache() {
+function createRequestImageCache(signal?: AbortSignal) {
   const cache = new Map<string, Promise<PreparedImage>>();
   return {
     urlToParts(url: string, name: string): Promise<PreparedImage> {
@@ -200,7 +201,7 @@ function createRequestImageCache() {
         );
         return hit;
       }
-      const pending = urlToParts(url, name);
+      const pending = urlToParts(url, name, signal);
       cache.set(url, pending);
       return pending;
     },
@@ -276,7 +277,6 @@ async function edit(
       fidelityMode,
       size,
       promptAssignedTo: "shared across all image inputs (OpenAI images.edit)",
-      promptHead: prompt.slice(0, 500),
       promptLen: prompt.length,
     }),
   );
@@ -672,7 +672,9 @@ async function generateValidated(
 
 export async function POST(request: NextRequest) {
   const requestStartedAt = Date.now();
+  const masterDeadline = AbortSignal.any([request.signal, AbortSignal.timeout(GENERATION_BUDGETS.masterServerMs)]);
   let reservation: Reservation | null = null;
+  let requestMode: "master" | "stage" | undefined;
   try {
     const user = await authenticateRequest(request);
     const parseStarted = Date.now();
@@ -722,8 +724,10 @@ export async function POST(request: NextRequest) {
       }
     }
     const mode = body.mode ?? (stageId ? "stage" : "master");
+    requestMode = mode;
+    const genEnabled = isPaidStageImageGenerationEnabled(process.env.ENABLE_STAGE_IMAGE_GEN);
     const imageSize: Size = size ?? "1024x1024";
-    const imageCache = createRequestImageCache();
+    const imageCache = createRequestImageCache(mode === "master" ? masterDeadline : request.signal);
     console.warn(
       JSON.stringify({
         scope: "generate-stage-images",
@@ -733,7 +737,7 @@ export async function POST(request: NextRequest) {
         hasReference: Boolean(referenceImageUrl),
         hasMaster: Boolean(masterImageUrl),
         hasPreceding: Boolean(precedingImageUrl),
-        genEnabled: GEN_ENABLED,
+        genEnabled,
         t: requestStartedAt,
       }),
     );
@@ -741,7 +745,7 @@ export async function POST(request: NextRequest) {
     const promptFor = (sid: StageId) =>
       buildStageImagePrompt({ tutorial, medium, stageId: sid, index: STAGE_ORDER.indexOf(sid) + 1, total });
 
-    if (!GEN_ENABLED || !process.env.OPENAI_API_KEY) {
+    if (!genEnabled || !process.env.OPENAI_API_KEY) {
       if (mode === "master") {
         return NextResponse.json({
           generated: false,
@@ -774,7 +778,7 @@ export async function POST(request: NextRequest) {
     }
 
     const quota = quotaConfigFromEnv();
-    if (mode === "master") quota.leaseMs = Math.min(quota.leaseMs, 150_000);
+    if (mode === "master") quota.leaseMs = GENERATION_BUDGETS.masterQuotaLeaseMs;
     reservation = await getSecurityDeps().quotaStore.reserve(user.uid, "image", quota);
 
     const client = getSecurityDeps().openai();
@@ -973,24 +977,29 @@ export async function POST(request: NextRequest) {
     referenceNormalizeMs = reference.normalizeMs ?? 0;
     const masterPrompt = buildMasterPrompt(tutorial, medium);
 
-    const masterDeadline = AbortSignal.timeout(95_000);
-    const masterClient = client.withOptions({ maxRetries: 0, timeout: 95_000 });
+    const masterClient = client.withOptions({ maxRetries: 0, timeout: GENERATION_BUDGETS.masterEditMs });
     let bestCandidate: string | null = null;
     let bestValidation: CompositionValidation | null = null;
     let bestScore = -Infinity;
     let acceptedValidation: CompositionValidation | null = null;
     let acceptedCandidate: string | null = null;
     let attemptCount = 0;
+    let providerTimedOut = false;
 
     for (let attempt = 0; attempt <= MASTER_MAX_RETRIES && !masterDeadline.aborted; attempt++) {
+      if (attempt > 0 && !hasTimeForAnotherEdit(remainingBudgetMs(requestStartedAt, GENERATION_BUDGETS.masterServerMs))) break;
       attemptCount = attempt + 1;
       let candidate: string | null = null;
       try {
         // Reuse the already-fetched reference file for every attempt in this request.
         const editStarted = Date.now();
-        candidate = await edit(masterClient, imageModel, [reference.file], masterPrompt, imageSize, undefined, "auto", masterDeadline);
-        editMs += Date.now() - editStarted;
+        try {
+          candidate = await edit(masterClient, imageModel, [reference.file], masterPrompt, imageSize, undefined, "auto", masterDeadline);
+        } finally {
+          editMs += Date.now() - editStarted;
+        }
       } catch (err) {
+        providerTimedOut = masterDeadline.aborted || (err instanceof Error && /timeout|timed out/i.test(err.name + " " + err.message));
         const requestID =
           err && typeof err === "object" && "requestID" in err
             ? String((err as { requestID: unknown }).requestID)
@@ -1048,7 +1057,7 @@ export async function POST(request: NextRequest) {
         "master",
         attempt,
         "master",
-        AbortSignal.any([masterDeadline, AbortSignal.timeout(12_000)]),
+        AbortSignal.any([masterDeadline, AbortSignal.timeout(GENERATION_BUDGETS.masterValidationMs)]),
       );
       validationMs += Date.now() - validationStarted;
 
@@ -1109,7 +1118,7 @@ export async function POST(request: NextRequest) {
     );
 
     if (!bestCandidate && !acceptedCandidate) {
-      if (masterDeadline.aborted) {
+      if (masterDeadline.aborted || providerTimedOut) {
         return apiErrorResponse(504, {
           error: "Preparing the finished study took too long. You can retry from this lesson.",
           code: "ERR_MASTER_TIMEOUT",
@@ -1142,12 +1151,12 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // Both (or all) attempts hard-failed: return the BEST rejected candidate
+    // All completed attempts hard-failed: return the BEST rejected candidate
     // for needsReview. Never discard progress with a terminal validation 502.
     console.warn(
       JSON.stringify({
         event: "master_needs_review",
-        attempts: MASTER_MAX_RETRIES + 1,
+        attempts: attemptCount,
         bestScore,
         validation: bestValidation,
         imageModel,
@@ -1174,6 +1183,9 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     if (error instanceof ApiError) {
       return apiErrorJson(error);
+    }
+    if (requestMode === "master" && masterDeadline.aborted) {
+      return apiErrorResponse(504, { error: "Preparing the study took too long. You can retry from this lesson.", code: "ERR_MASTER_TIMEOUT", retryable: true });
     }
     console.error("Stage image generation failed", safeErrorDetails(error));
     if (error instanceof z.ZodError) {
@@ -1202,5 +1214,6 @@ export async function POST(request: NextRequest) {
     });
   } finally {
     await reservation?.release();
+    console.info(JSON.stringify({ event: "image_request_settled", mode: requestMode ?? null, totalMs: Date.now() - requestStartedAt }));
   }
 }

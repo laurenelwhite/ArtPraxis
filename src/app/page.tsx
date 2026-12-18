@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { HomeGate } from "@/components/HomeGate";
 import { Icon } from "@/components/Icon";
 import { LandingMasthead } from "@/components/LandingMasthead";
 import { ArtPraxisLogo } from "@/components/brand/ArtPraxisLogo";
@@ -85,7 +84,6 @@ const supportedMedia = [
 
 export default function Home() {
   return (
-    <HomeGate>
     <main className="site">
 
       <LandingMasthead />
@@ -279,6 +277,5 @@ export default function Home() {
         </div>
       </footer>
     </main>
-    </HomeGate>
   );
 }

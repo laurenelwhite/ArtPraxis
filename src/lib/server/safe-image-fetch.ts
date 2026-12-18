@@ -11,7 +11,7 @@ const FETCH_TIMEOUT_MS = 30_000;
  */
 export async function fetchStorageImage(
   rawUrl: string,
-  opts: { fetchImpl?: typeof fetch; maxBytes?: number; timeoutMs?: number } = {},
+  opts: { fetchImpl?: typeof fetch; maxBytes?: number; timeoutMs?: number; signal?: AbortSignal } = {},
 ): Promise<{ buffer: Buffer; contentType: string }> {
   const url = new URL(rawUrl);
   if (!isAllowedStorageHost(url)) {
@@ -24,7 +24,9 @@ export async function fetchStorageImage(
     redirect: "manual",
     cache: "no-store",
     headers: { Accept: "image/*" },
-    signal: AbortSignal.timeout(opts.timeoutMs ?? FETCH_TIMEOUT_MS),
+    signal: opts.signal
+      ? AbortSignal.any([opts.signal, AbortSignal.timeout(opts.timeoutMs ?? FETCH_TIMEOUT_MS)])
+      : AbortSignal.timeout(opts.timeoutMs ?? FETCH_TIMEOUT_MS),
   });
 
   if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400)) {
@@ -43,9 +45,24 @@ export async function fetchStorageImage(
     throw new ApiError(413, "ERR_IMAGE_TOO_LARGE", "The image is too large.");
   }
 
-  const buffer = Buffer.from(await response.arrayBuffer());
-  if (buffer.length > maxBytes) {
-    throw new ApiError(413, "ERR_IMAGE_TOO_LARGE", "The image is too large.");
+  if (!response.body) throw new Error("Image response was empty.");
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new ApiError(413, "ERR_IMAGE_TOO_LARGE", "The image is too large.");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
   }
-  return { buffer, contentType };
+  if (!total) throw new Error("Image response was empty.");
+  return { buffer: Buffer.concat(chunks, total), contentType };
 }
