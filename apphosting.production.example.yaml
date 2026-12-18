@@ -50,15 +50,15 @@ env:
     availability:
       - RUNTIME
   - variable: OPENAI_MODEL
-    value: gpt-5-mini
+    value: gpt-6.1-terra
     availability:
       - RUNTIME
   - variable: OPENAI_IMAGE_MODEL
-    value: gpt-image-1.5
+    value: gpt-image-2.6-flare
     availability:
       - RUNTIME
   - variable: OPENAI_VISION_MODEL
-    value: gpt-4o-mini
+    value: gpt-6-luna
     availability:
       - RUNTIME
   - variable: OPENAI_TUTORIAL_IMAGE_DETAIL

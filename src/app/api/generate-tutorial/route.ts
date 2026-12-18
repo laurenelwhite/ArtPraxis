@@ -12,6 +12,7 @@ import {
   resolveTutorialModel,
   tutorialUploadExceedsLimit,
 } from "@/lib/tutorial-generation-config";
+import { isGpt6Model } from "@/lib/generation-models";
 import { ApiError, apiErrorJson, safeErrorDetails } from "@/lib/server/api-errors";
 import { authenticateRequest } from "@/lib/server/api-auth";
 import {
@@ -105,6 +106,7 @@ export async function POST(request: NextRequest) {
     const modelStarted = Date.now();
     const response = await deps.openai().responses.parse({
       model,
+      ...(isGpt6Model(model) ? { reasoning: { effort: "low" as const } } : {}),
       input: [
         {
           role: "system",
@@ -185,7 +187,7 @@ export async function POST(request: NextRequest) {
       return apiErrorJson(error);
     }
 
-    console.error("Tutorial generation failed", safeErrorDetails(error));
+    console.error(JSON.stringify({ event: "tutorial_generation_failed", model, ...safeErrorDetails(error) }));
 
     if (error instanceof OpenAI.APIConnectionTimeoutError) {
       return NextResponse.json(
@@ -195,6 +197,9 @@ export async function POST(request: NextRequest) {
     }
 
     if (error instanceof OpenAI.APIError) {
+      if (error.code === "model_not_found" || [401, 403, 404].includes(error.status ?? 0)) {
+        return apiErrorJson(new ApiError(503, "ERR_TUTORIAL_SERVICE_UNAVAILABLE", "Lesson writing is temporarily unavailable. Your reference is saved if its upload finished. Please try later."));
+      }
       return NextResponse.json(
         { error: error.code === "insufficient_quota"
             ? "Lesson creation is temporarily unavailable. Please try again later."

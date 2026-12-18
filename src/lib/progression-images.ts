@@ -3,6 +3,7 @@
 import { doc, getDoc, onSnapshot, runTransaction, serverTimestamp, setDoc } from "firebase/firestore";
 import { getDownloadURL, ref, uploadBytesResumable } from "firebase/storage";
 import { auth, db, storage } from "@/lib/firebase";
+import { DEFAULT_IMAGE_MODEL } from "@/lib/generation-models";
 import { GENERATION_BUDGETS, withTimeout } from "@/lib/generation-budgets";
 import { authorizedFetch } from "@/lib/authorized-fetch";
 import {
@@ -78,7 +79,7 @@ import {
 
 export type ImageSize = "1024x1024" | "1024x1536" | "1536x1024";
 
-const IMAGE_MODEL = "gpt-image-1.5";
+const IMAGE_MODEL = DEFAULT_IMAGE_MODEL;
 /** How long another client must wait before taking over an abandoned lease. */
 export const PROGRESSION_LEASE_MS = GENERATION_BUDGETS.leaseMs;
 const LEASE_MS = PROGRESSION_LEASE_MS;

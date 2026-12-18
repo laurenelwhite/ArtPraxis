@@ -79,7 +79,9 @@ beforeEach(() => {
     openai: () =>
       ({
         responses: {
-          parse: async () => {
+          parse: async (params: Record<string, unknown>) => {
+            assert.equal(params.model, "gpt-6.1-terra");
+            assert.deepEqual(params.reasoning, { effort: "low" });
             openaiCalls += 1;
             return { output_parsed: tutorialOutput };
           },
@@ -689,18 +691,22 @@ describe("master image generation with a simulated provider (no paid calls)", ()
     globalThis.fetch = (async () => new Response(new Uint8Array(png), { headers: { "content-type": "image/png" } })) as typeof fetch;
     const client = {
       withOptions() { return client; },
-      images: { edit: async (_params: unknown, opts: { signal: AbortSignal }) => {
+      images: { edit: async (params: Record<string, unknown>, opts: { signal: AbortSignal }) => {
+        assert.equal(params.model, "gpt-image-2.6-flare");
+        assert.equal(params.input_fidelity, undefined);
         openaiCalls++;
         const result = await edit(opts.signal);
         return result ?? { data: [{ b64_json: png.toString("base64") }] };
       } },
-      chat: { completions: { create: async () => ({
-        choices: [{ message: { content: JSON.stringify({
+      chat: { completions: { create: async (params: Record<string, unknown>) => {
+        assert.equal(params.model, "gpt-6-luna");
+        assert.equal(params.reasoning_effort, "none");
+        return { choices: [{ message: { content: JSON.stringify({
           verdict: "accept", severity: "pass", reasons: [],
           checks: { crop: "pass", aspectRatio: "pass", subjectCount: "pass", subjectPlacement: "pass", perspective: "pass", horizon: "pass", embeddedText: "pass" },
           horizonApplicability: "not_applicable",
-        }) } }],
-      }) } },
+        }) } }] };
+      } } },
     };
     setSecurityDepsForTesting({
       verifyIdToken: async () => ({ uid: "user-a" }),
@@ -717,6 +723,8 @@ describe("master image generation with a simulated provider (no paid calls)", ()
     const json = await res.json();
     assert.equal(res.status, 200);
     assert.equal(json.generated, true);
+    assert.equal(json.masterValidated, true);
+    assert.equal(json.imageModel, "gpt-image-2.6-flare");
     assert.match(json.master.dataUrl, /^data:image\/webp;base64,/);
     assert.ok(json.timing.editMs >= 30);
     assert.ok(json.timing.totalMs >= json.timing.editMs);

@@ -47,6 +47,7 @@ import {
 } from "@/lib/server/read-json-body";
 import { authenticateRequest } from "@/lib/server/api-auth";
 import { quotaConfigFromEnv, type Reservation } from "@/lib/server/generation-quota";
+import { isGpt6Model, resolveGenerationModel, supportsImageInputFidelity } from "@/lib/generation-models";
 import { GENERATION_BUDGETS, hasTimeForAnotherEdit, remainingBudgetMs } from "@/lib/generation-budgets";
 import { fetchStorageImage } from "@/lib/server/safe-image-fetch";
 import { getSecurityDeps, isPaidStageImageGenerationEnabled } from "@/lib/server/security-deps";
@@ -229,18 +230,6 @@ async function masterAsSecondaryGuide(masterDataUrl: string): Promise<PreparedIm
   );
 }
 
-/**
- * gpt-image-1 / gpt-image-1.5 need input_fidelity:"high" for geometry lock.
- * gpt-image-2 already applies high-fidelity input handling — passing the
- * parameter returns 400. gpt-image-1-mini does not support the parameter.
- */
-function supportsInputFidelity(model: string): boolean {
-  const m = model.toLowerCase().trim();
-  if (m.includes("gpt-image-2")) return false;
-  if (m.includes("mini")) return false;
-  if (m.includes("gpt-image-1.5") || m.includes("gpt-image-1")) return true;
-  return false;
-}
 
 async function edit(
   client: OpenAI,
@@ -259,13 +248,13 @@ async function edit(
   if (fidelityMode === "omit") {
     fidelity = undefined;
   } else if (fidelityMode === "low") {
-    fidelity = "low";
+    fidelity = supportsImageInputFidelity(model) ? "low" : undefined;
   } else if (fidelityMode === "high") {
-    fidelity = supportsInputFidelity(model) ? "high" : undefined;
+    fidelity = supportsImageInputFidelity(model) ? "high" : undefined;
   } else if (images.length > 1) {
     fidelity = undefined;
   } else {
-    fidelity = supportsInputFidelity(model) ? "high" : undefined;
+    fidelity = supportsImageInputFidelity(model) ? "high" : undefined;
   }
 
   console.warn(
@@ -360,6 +349,7 @@ async function validateComposition(
   try {
     const res = await client.chat.completions.create({
       model,
+      ...(isGpt6Model(model) ? { reasoning_effort: "none" as const } : {}),
       response_format: { type: "json_object" },
       messages: [
         {
@@ -432,6 +422,7 @@ async function validateStageCategories(
   try {
     const res = await client.chat.completions.create({
       model,
+      ...(isGpt6Model(model) ? { reasoning_effort: "none" as const } : {}),
       response_format: { type: "json_object" },
       messages: [{ role: "user", content }],
     });
@@ -779,14 +770,14 @@ export async function POST(request: NextRequest) {
     reservation = await getSecurityDeps().quotaStore.reserve(user.uid, "image", quota);
 
     const client = getSecurityDeps().openai();
-    const imageModel = process.env.OPENAI_IMAGE_MODEL || "gpt-image-1.5";
-    const visionModel = process.env.OPENAI_VISION_MODEL || "gpt-4o-mini";
+    const imageModel = resolveGenerationModel("image", process.env.OPENAI_IMAGE_MODEL);
+    const visionModel = resolveGenerationModel("vision", process.env.OPENAI_VISION_MODEL);
     console.warn(
       JSON.stringify({
         event: "stage_image_models",
         imageModel,
         visionModel,
-        inputFidelity: supportsInputFidelity(imageModel) ? "high" : "omitted",
+        inputFidelity: supportsImageInputFidelity(imageModel) ? "high" : "omitted",
       }),
     );
 
@@ -1111,7 +1102,7 @@ export async function POST(request: NextRequest) {
         "regeneration.total_ms": totalMs,
         "regeneration.retry_count": Math.max(0, attemptCount - 1),
         "regeneration.model": imageModel,
-        "regeneration.input_fidelity": supportsInputFidelity(imageModel) ? "high" : "omitted",
+        "regeneration.input_fidelity": supportsImageInputFidelity(imageModel) ? "high" : "omitted",
         t: Date.now(),
       }),
     );
@@ -1154,7 +1145,7 @@ export async function POST(request: NextRequest) {
         masterSeverity: acceptedValidation.severity,
         masterValidation: acceptedValidation,
         imageModel,
-        inputFidelity: supportsInputFidelity(imageModel) ? "high" : "omitted",
+        inputFidelity: supportsImageInputFidelity(imageModel) ? "high" : "omitted",
         images: [],
         timing: {
           ...timing,
@@ -1173,7 +1164,7 @@ export async function POST(request: NextRequest) {
         bestScore,
         validation: bestValidation,
         imageModel,
-        inputFidelity: supportsInputFidelity(imageModel) ? "high" : "omitted",
+        inputFidelity: supportsImageInputFidelity(imageModel) ? "high" : "omitted",
       }),
     );
 
@@ -1185,7 +1176,7 @@ export async function POST(request: NextRequest) {
       masterSeverity: bestValidation?.severity ?? "hard_fail",
       masterValidation: bestValidation,
       imageModel,
-      inputFidelity: supportsInputFidelity(imageModel) ? "high" : "omitted",
+      inputFidelity: supportsImageInputFidelity(imageModel) ? "high" : "omitted",
       images: [],
       timing: {
         ...timing,

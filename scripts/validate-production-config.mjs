@@ -73,6 +73,15 @@ if (/^\s*value:/m.test(secretBlock)) {
   failures.push("OPENAI_API_KEY must never contain a plaintext value.");
 }
 
+// Prevent checked-in release config from silently reintroducing known obsolete defaults.
+const reviewedModels = {
+  OPENAI_MODEL: "gpt-6.1-terra",
+  OPENAI_IMAGE_MODEL: "gpt-image-2.6-flare",
+  OPENAI_VISION_MODEL: "gpt-6-luna",
+};
+for (const [variable, model] of Object.entries(reviewedModels)) {
+  if (valueFor(variable) !== model) failures.push(`${variable} must match the reviewed release model (${model}). Review and update the release check for intentional migrations.`);
+}
 requirePositiveNumber("GEN_QUOTA_TUTORIALS_PER_DAY");
 requirePositiveNumber("GEN_QUOTA_MAX_CONCURRENT");
 
