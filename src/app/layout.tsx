@@ -66,8 +66,8 @@ export const metadata: Metadata = {
   },
   manifest: "/manifest.webmanifest",
   icons: {
-    icon: [{ url: "/brand/artpraxis-mark.svg", type: "image/svg+xml" }],
-    apple: [{ url: "/brand/artpraxis-mark.svg", type: "image/svg+xml" }],
+    icon: [{ url: "/brand/artpraxis-pigment-icon-32.png", type: "image/png", sizes: "32x32" }],
+    apple: [{ url: "/brand/artpraxis-pigment-icon-192.png", type: "image/png", sizes: "192x192" }],
   },
 };
 

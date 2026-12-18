@@ -45,3 +45,31 @@ Replace the approximation SVGs with designer-exported assets that match the appr
 1. Sidebar lockup (stacked wordmark ~28–32px + short stroke + full brush; ~190–205px wide)
 2. Inverse navigation / primary
 3. Icon / favicon mark: serif **A** + short stroke + brush tip connected
+
+## December 18 beta reconciliation
+
+The November-approved primary and navigation masters and transparent PNG production
+exports are preserved byte-for-byte. The active WebP derivatives are lossless after
+proportional downsampling (840px and 560px respectively); the design itself is
+unchanged.
+
+The July 25 visual kit supersedes the old letter-monogram placeholder. The live
+favicon, PWA icon and icon variant now use `artpraxis-pigment-icon*.png`: a
+standalone indigo paint stroke, generated as separate material artwork for this
+release, not cropped from the kit or redrawn from a logo. The old SVG remains
+archived but is not referenced in the live app. The unused sidebar and inverse
+SVG exports remain historical approximations, awaiting final approved exports.
+
+New editorial assets (generated for this release using the built-in image
+generation tool, based on the approved material direction):
+- `handmade-paper.webp`: real-looking evenly lit warm-white cotton paper texture,
+  approximately #F2ECE3, no marks or objects, low-contrast fibers, compressed to a
+  640px tile.
+- `studio-daylight.webp`: natural-daylight traditional artist workspace with
+  brushes, unbleached paper, watercolor study and quiet indigo/ochre/red pigments,
+  no words or branding.
+- `artpraxis-pigment-icon*.png`: short tactile broad indigo dry-brush stroke,
+  transparent background, no letter or text.
+
+These are supporting material assets, not new approved wordmarks. Never modify
+the canonical source-of-truth kit to match implementation.

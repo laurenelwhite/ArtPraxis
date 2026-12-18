@@ -8,14 +8,15 @@ import { Term } from "@/components/vocabulary/Term";
 
 // Demonstrates the product: one reference resolving through the six stages.
 const demoStages = [
-  { label: "Place the shape", src: "/images/lesson-demo/01-place-the-shape.webp" },
-  { label: "Group the values", src: "/images/lesson-demo/02-group-the-values.webp" },
-  { label: "Lay the first wash", src: "/images/lesson-demo/03-lay-first-wash.webp" },
-  { label: "Build the form", src: "/images/lesson-demo/04-build-the-form.webp" },
-  { label: "Deepen and refine", src: "/images/lesson-demo/05-deepen-and-refine.webp" },
-  { label: "Add final accents", src: "/images/lesson-demo/06-add-final-accents.webp" },
+  { label: "Pencil layout", src: "/images/gull-watercolor/01-pencil-layout.webp" },
+  { label: "Sea and reflected light", src: "/images/gull-watercolor/02-sea-and-reflected-light.webp" },
+  { label: "Beach and breakers", src: "/images/gull-watercolor/03-beach-and-breakers.webp" },
+  { label: "Model the gull", src: "/images/gull-watercolor/04-model-the-gull.webp" },
+  { label: "Anchor and refine", src: "/images/gull-watercolor/05-anchor-and-refine.webp" },
+  { label: "Finished watercolor", src: "/images/gull-watercolor/06-finished-watercolor.webp" },
 ];
-const demoReference = "/images/inspiration/artpraxis-demo.webp";
+const demoReference = "/images/gull-watercolor/00-reference-photo.webp";
+const demoFinal = demoStages[5].src;
 
 const lessonContents = [
   {
@@ -89,6 +90,7 @@ export default function Home() {
       <LandingMasthead />
 
       <section className="home-hero" id="main-content" tabIndex={-1}>
+        <div className="home-hero-copy">
         <div className="home-hero-brand" aria-hidden="true">
           <ArtPraxisLogo variant="primary" size="primary" decorative />
         </div>
@@ -102,23 +104,33 @@ export default function Home() {
         </p>
         <div className="home-cta">
           <Link className="btn-solid btn-lg btn-branded" href="/studio/new">
-            <Icon name="sparkles" size={18} />Create a lesson
+            Create a lesson
           </Link>
           <Link className="btn-ghost" href="#how">See how it works</Link>
+        </div>
+        </div>
+        <div className="home-hero-photo">
+          <AppImage src="/brand/studio-daylight.webp" alt="" width={1200} height={800}
+            sizes="(max-width: 720px) 100vw, 45vw" priority />
         </div>
       </section>
 
       <figure className="home-demo" id="how">
-        <div className="home-demo-hero">
-          <AppImage
-            src={demoReference}
-            alt="Reference photo being turned into a guided atelier lesson"
-            width={900}
-            height={506}
-            sizes="(max-width: 900px) 100vw, 900px"
-            priority
-          />
-          <figcaption>One reference. Six progressive studies — from first structure to final accents.</figcaption>
+        <figcaption className="home-demo-caption">
+          <h2 className="display-sm">From reference to finished watercolor.</h2>
+          <p>Intermediate watercolor · Six progressive studies</p>
+        </figcaption>
+        <div className="home-demo-pair">
+          <div className="home-demo-hero">
+            <AppImage src={demoReference} alt="Original photograph of a gull standing in shallow surf"
+              width={1400} height={1050} sizes="(max-width: 640px) 100vw, 550px" />
+            <p>Reference photograph</p>
+          </div>
+          <div className="home-demo-hero">
+            <AppImage src={demoFinal} alt="Finished intermediate watercolor of the gull, showing layered washes and brushwork"
+              width={1400} height={1050} sizes="(max-width: 640px) 100vw, 550px" />
+            <p>Finished study</p>
+          </div>
         </div>
         <ol className="home-demo-strip" aria-label="The six stages">
           {demoStages.map((s, i) => (
@@ -128,7 +140,7 @@ export default function Home() {
                   src={s.src}
                   alt={`${s.label} stage`}
                   fill
-                  sizes="120px"
+                  sizes="(max-width: 640px) 30vw, 180px"
                   style={{ objectFit: "cover" }}
                 />
                 <span className="home-demo-num" aria-hidden="true">{i + 1}</span>

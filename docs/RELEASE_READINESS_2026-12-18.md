@@ -51,3 +51,21 @@ The existing `artpraxis-staging` App Hosting backend was inspected: its last liv
 ## Known architectural limit
 
 The browser remains the progression orchestrator and Storage uploader; heartbeat/retry recovery improves resilience, but it does not guarantee completion after closing the browser. A durable server-owned job with persistent status and idempotency keys is the next architectural milestone if background completion across closed sessions is a beta requirement. Do not label this branch production-ready until the live release gate passes.
+
+## Brand reconciliation follow-up
+
+- November 12 approved logo lockups retained, with small lossless-WebP delivery
+  derivatives. July 25 guide and visual kit remain unchanged. The old letter
+  monogram is no longer exposed as the app icon; a standalone pigment-stroke
+  material asset and the studio photography/paper texture are new interpretations
+  of the approved material direction, not designer-approved new wordmarks.
+- Replaced runtime artificial SVG turbulence with a 640px compressed handmade
+  paper texture. Primary actions/focus/structural chroma consistently use indigo;
+  warm white replaces the old canvas color. Controls/cards use understated
+  corners; field border contrast and success-token resolution improved.
+- Home shows the exact November-approved gull watercolor lesson source archive
+  `ArtPraxis-Gull-Watercolor-v2.zip` (reference and six stage images), served as
+  optimized WebP copies, replacing the obsolete public still-life example without
+  changing the original portfolio archive or development fixture.
+- No feature additions. Home editorial photo is decorative, text remains on
+  high-contrast paper; mobile stacking and 44px primary controls are explicit.

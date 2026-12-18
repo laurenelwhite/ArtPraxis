@@ -39,3 +39,37 @@ test("public homepage does not wait for authentication or redirect signed-in stu
   assert.match(studio,/AuthProvider/);
   assert.doesNotMatch(home,/HomeGate|router\.replace/);
 });
+
+test("runtime brand assets use approved palette and real raster paper without cyclic success aliases", () => {
+  const tokens = readFileSync("src/styles/artpraxis-tokens.css","utf8");
+  const publicCss = readFileSync("src/app/globals.css","utf8");
+  const shell = readFileSync("src/app/globals-app-shell.css","utf8");
+  assert.match(tokens,/--ap-color-paper-canvas:var\(--artpraxis-warm-white\)/);
+  assert.match(tokens,/--ap-radius-control:5px/);
+  assert.match(tokens,/--ap-color-focus-ring:var\(--artpraxis-indigo\)/);
+  assert.match(tokens,/--ap-color-success:#[a-f0-9]{6}/i);
+  assert.equal([...tokens.matchAll(/--ap-color-success:/g)].length,1);
+  assert.match(publicCss,/url\("\/brand\/handmade-paper.webp"\)/);
+  assert.match(shell,/url\("\/brand\/handmade-paper.webp"\)/);
+  assert.doesNotMatch(shell,/feTurbulence/);
+  assert.ok(contrast("#56634C","#F2ECE3")>=4.5);
+  assert.ok(contrast("#8E8374","#F2ECE3")>=3);
+});
+test("homepage displays the owner's November-approved gull reference and six stages", () => {
+  const home = readFileSync("src/app/page.tsx","utf8");
+  const files = [...home.matchAll(/"\/images\/gull-watercolor\/([^"]+\.webp)"/g)].map(m=>m[1]);
+  assert.equal(files.length,7);
+  assert.equal(new Set(files).size,7);
+  for (const name of files) assert.ok(readFileSync("public/images/gull-watercolor/"+name).length>1000);
+  assert.match(home,/Finished study/);
+  assert.doesNotMatch(home,/artpraxis-demo.webp/);
+  assert.match(home,/alt=""/); // Decorative editorial photograph, separate from content.
+});
+test("active app icons are standalone pigment with no older monogram route", () => {
+  const logo = readFileSync("src/components/brand/ArtPraxisLogo.tsx","utf8");
+  const layout = readFileSync("src/app/layout.tsx","utf8");
+  const manifest = readFileSync("src/app/manifest.ts","utf8");
+  for(const source of [logo,layout,manifest]) assert.match(source,/artpraxis-pigment-icon/);
+  assert.doesNotMatch(layout,/artpraxis-mark.svg/);
+  assert.doesNotMatch(manifest,/artpraxis-mark.svg/);
+});
