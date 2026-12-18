@@ -21,6 +21,10 @@ Baseline: GitHub main at `41e24ba7c24bde48cf0d3cc24a8ba4f24ec849f8` (Nov 29). Th
 - Six-viewport responsive smoke script `scripts/qa-release-responsive.mjs` covers 320/375/390/768/1024/1440 widths, tab keyboard navigation, overflow, image labels, home and sign-in. Attempted in this workspace; Chromium launcher is present but its binary is missing. Browser QA is NOT passed.
 - Live public homepage and sign-in gate verified; real signed-in generation, Firebase storage/Firestore integration, emulator rules tests, and visual quality of dynamically generated images are NOT verified here. No paid calls or production changes were made.
 
+### Production runtime log observations (read-only check, December 18)
+
+The Firebase App Hosting runtime logs, filtered for `/api/generate-stage-images` during November 19–December 18, show four distinct POST requests: three HTTP 200 responses at Cloud Run, and one HTTP 429 on November 29. One November 28 request paired a backend 200 with CDN status 0. This confirms a rate-limit/rejection event and a possible response-delivery interruption, but does not distinguish application quota, provider rate limiting, client cancellation, or network failure. No `master_generation_timing` events were returned by the Firebase log-message filter. The detailed Cloud Logging view was unavailable in this session, so historical latency and real current end-to-end speed remain unverified. Production is the November 29 source-upload build; its precise equivalence to the GitHub baseline is not established.
+
 ## Release gate (before merging/deploying)
 
 1. Use an authenticated beta test account in a non-production staging environment with generation enabled and an approved budget. Run a fresh reference lesson, a reopened previously incomplete lesson, deliberate request cancellation, retry after save failure, and reload after successful save.
