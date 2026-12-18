@@ -583,8 +583,8 @@ describe("POST /api/generate-stage-images", () => {
         TOKEN_A,
       ),
     );
-    assert.equal(res.status, 200);
-    assert.equal((await res.json()).generated, false);
+    assert.equal(res.status, 503);
+    assert.equal((await res.json()).code, "ERR_IMAGE_SERVICE_UNAVAILABLE");
     assert.equal(openaiCalls, 0);
   });
 
@@ -603,8 +603,8 @@ describe("POST /api/generate-stage-images", () => {
         TOKEN_A,
       ),
     );
-    assert.equal(res.status, 200);
-    assert.equal((await res.json()).generated, false);
+    assert.equal(res.status, 503);
+    assert.equal((await res.json()).code, "ERR_IMAGE_SERVICE_UNAVAILABLE");
     assert.equal(openaiCalls, 0);
     assert.equal(quotaStore.state.get("user-a"), undefined);
   });
@@ -724,6 +724,27 @@ describe("master image generation with a simulated provider (no paid calls)", ()
     assert.equal(openaiCalls, 1);
     assert.deepEqual(quotaStore.state.get("user-a")?.inflight, {});
     console.info("mock master timing (ms)", json.timing);
+  });
+
+  it("distinguishes provider rate limiting from the studio quota without immediate repeat edits", async () => {
+    await fakeProvider(async () => { throw Object.assign(new Error("provider limited"), { status: 429 }); });
+    const res = await routes.stages.POST(request());
+    assert.equal(res.status, 429);
+    assert.equal((await res.json()).code, "ERR_IMAGE_SERVICE_LIMIT");
+    assert.equal(openaiCalls, 1);
+    assert.deepEqual(quotaStore.state.get("user-a")?.inflight, {});
+  });
+
+  it("reports rejected provider configuration safely without exposing raw provider details", async () => {
+    await fakeProvider(async () => { throw Object.assign(new Error("secret-provider-message"), { status: 401 }); });
+    const res = await routes.stages.POST(request());
+    const body = await res.json();
+    assert.equal(res.status, 503);
+    assert.equal(body.code, "ERR_IMAGE_SERVICE_UNAVAILABLE");
+    assert.equal(body.retryable, false);
+    assert.doesNotMatch(JSON.stringify(body), /secret-provider-message/);
+    assert.equal(openaiCalls, 1);
+    assert.deepEqual(quotaStore.state.get("user-a")?.inflight, {});
   });
 
   it("propagates browser cancellation, returns a timeout, and frees quota", async () => {

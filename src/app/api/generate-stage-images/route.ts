@@ -747,13 +747,10 @@ export async function POST(request: NextRequest) {
 
     if (!genEnabled || !process.env.OPENAI_API_KEY) {
       if (mode === "master") {
-        return NextResponse.json({
-          generated: false,
-          master: null,
-          masterValidated: false,
-          masterNeedsReview: false,
-          masterValidation: null,
-          images: [],
+        return apiErrorResponse(503, {
+          error: "Finished-study generation is unavailable right now. Your lesson and reference are saved.",
+          code: "ERR_IMAGE_SERVICE_UNAVAILABLE",
+          retryable: false,
         });
       }
       const order: StageId[] = stageId ? [stageId] : STAGE_ORDER;
@@ -985,6 +982,7 @@ export async function POST(request: NextRequest) {
     let acceptedCandidate: string | null = null;
     let attemptCount = 0;
     let providerTimedOut = false;
+    let providerFailureStatus: number | undefined;
 
     for (let attempt = 0; attempt <= MASTER_MAX_RETRIES && !masterDeadline.aborted; attempt++) {
       if (attempt > 0 && !hasTimeForAnotherEdit(remainingBudgetMs(requestStartedAt, GENERATION_BUDGETS.masterServerMs))) break;
@@ -1031,12 +1029,13 @@ export async function POST(request: NextRequest) {
           });
         }
 
-        console.error(
-          `Master edit failed (attempt ${attempt})`,
-          safeErrorDetails(err),
-        );
+        const providerDetails = safeErrorDetails(err);
+        providerFailureStatus = typeof providerDetails.status === "number" ? providerDetails.status : undefined;
+        console.error(JSON.stringify({ event: "master_edit_failed", attempt, ...providerDetails }));
 
-        if (!shouldRetryMasterAttempt(err, attempt, MASTER_MAX_RETRIES)) {
+        // Retrying a rejected/limited request immediately spends another attempt
+        // without addressing the underlying account or service problem.
+        if (providerFailureStatus === 429 || !shouldRetryMasterAttempt(err, attempt, MASTER_MAX_RETRIES)) {
           break;
         }
         continue;
@@ -1125,8 +1124,22 @@ export async function POST(request: NextRequest) {
           retryable: true,
         });
       }
+      if (providerFailureStatus === 429) {
+        return apiErrorResponse(429, {
+          error: "The image service is busy or has reached its limit. Your lesson is saved; please try later.",
+          code: "ERR_IMAGE_SERVICE_LIMIT",
+          retryable: true,
+        });
+      }
+      if ([400, 401, 403, 404, 422].includes(providerFailureStatus ?? 0)) {
+        return apiErrorResponse(503, {
+          error: "The image service could not accept the study request. Your lesson is saved; please try later.",
+          code: "ERR_IMAGE_SERVICE_UNAVAILABLE",
+          retryable: false,
+        });
+      }
       return apiErrorResponse(502, {
-        error: "Image generation temporarily failed.",
+        error: "Image generation temporarily failed. Your lesson is saved; please try again.",
         code: "ERR_MASTER_GENERATE",
         retryable: true,
       });
@@ -1182,6 +1195,7 @@ export async function POST(request: NextRequest) {
     });
   } catch (error) {
     if (error instanceof ApiError) {
+      console.warn(JSON.stringify({ event: "image_request_rejected", mode: requestMode ?? null, status: error.status, code: error.code }));
       return apiErrorJson(error);
     }
     if (requestMode === "master" && masterDeadline.aborted) {

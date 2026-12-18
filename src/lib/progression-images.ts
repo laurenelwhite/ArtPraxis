@@ -1812,7 +1812,7 @@ async function runMaster(
         };
       }
 
-      const publicMasterErrors = ["ERR_MASTER_TIMEOUT", "ERR_QUOTA_EXCEEDED", "ERR_TOO_MANY_CONCURRENT"];
+      const publicMasterErrors = ["ERR_MASTER_TIMEOUT", "ERR_QUOTA_EXCEEDED", "ERR_TOO_MANY_CONCURRENT", "ERR_IMAGE_SERVICE_LIMIT", "ERR_IMAGE_SERVICE_UNAVAILABLE"];
       const masterError = safety
         ? MSG_IMAGE_SAFETY_REVIEW
         : publicMasterErrors.includes(normalized.code ?? "") ? normalized.message : ERR_MASTER_GENERATE;

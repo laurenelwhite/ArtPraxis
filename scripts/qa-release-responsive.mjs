@@ -33,7 +33,7 @@ try {
   }
   for (const width of [390,1440]){
     const page=await browser.newPage({viewport:{width,height:900},reducedMotion:"reduce"});
-    await page.goto(base,{waitUntil:"domcontentloaded"}); 
+    await page.goto(base,{waitUntil:"domcontentloaded"});
     await page.getByRole("heading",{level:1}).waitFor();
     const measure=await page.evaluate(()=>({width:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));
     assert.ok(measure.scroll<=measure.width+2);
