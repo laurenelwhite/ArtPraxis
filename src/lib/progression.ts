@@ -59,6 +59,8 @@ export interface StageImageRecord {
   validated?: boolean;
   /** Deterministic preview still in use (not the final AI target). */
   fallback?: boolean;
+  /** Version of the deterministic material-preview renderer. */
+  previewVersion?: number;
   /** Where the current deterministic preview was derived from. */
   previewSource?: "reference" | "master" | null;
   /** Machine-readable failure code (Storage / API / custom). */
@@ -471,7 +473,7 @@ export function buildProgression(
         url,
         referenceUrl: referenceUrl || null,
         filter: meta.filter,
-        intent: stageIntent(meta.id),
+        intent: stageIntent(meta.id, medium),
         prompt: buildStageImagePrompt({ tutorial, medium, stageId: meta.id, index: i + 1, total }),
         error: record?.error ?? null,
         refining,

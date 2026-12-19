@@ -1,3 +1,4 @@
+import { needsMaterialPreviewUpgrade } from "@/lib/material-stage-preview";
 import type { GenerationStatus, StageId, StageImageRecord } from "@/lib/progression";
 import { resolveStageDisplayLabel } from "@/lib/stage-icons";
 import type { Medium } from "@/lib/tutorial-schema";
@@ -116,7 +117,7 @@ export function stagesNeedGeneration(stages: StageImageRecord[]): boolean {
     const stage = stages.find((s) => s.stageId === id);
     if (!stage) return true;
     if (stage.generationStatus === "failed") return false; // explicit retry, never an automatic loop
-    if (isProvisionalStageTarget(stage)) return true;
+    if (isProvisionalStageTarget(stage) || needsMaterialPreviewUpgrade(stage)) return true;
     if (!stage.targetImageUrl) return true;
     return (
       stage.generationStatus === "pending" ||

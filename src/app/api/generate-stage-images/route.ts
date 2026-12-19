@@ -8,6 +8,7 @@ import sharp from "sharp";
 import { z } from "zod/v3";
 import { mediumSchema, tutorialSchema, normalizeTutorialInput } from "@/lib/tutorial-schema";
 import { STAGE_ORDER, buildStageImagePrompt, buildMasterPrompt } from "@/lib/stage-image-prompts";
+import { artisticReviewPrompt, normalizeArtisticReview } from "@/lib/artistic-profile";
 import type { StageId } from "@/lib/progression";
 import {
   ERR_IMAGE_SAFETY_REVIEW,
@@ -339,6 +340,7 @@ async function validateComposition(
   attempt: number,
   stageId: StageId | "master" = "master",
   signal?: AbortSignal,
+  art?: { medium: import("@/lib/tutorial-schema").Medium; level: import("@/lib/tutorial-schema").Tutorial["difficulty"] },
 ): Promise<CompositionValidation> {
   let validation: CompositionValidation;
   let rawModelResponse: unknown = null;
@@ -355,7 +357,7 @@ async function validateComposition(
         {
           role: "user",
           content: [
-            { type: "text", text: promptText },
+            { type: "text", text: art ? promptText + "\n\n" + artisticReviewPrompt(art.medium, art.level, stageId) : promptText },
             { type: "image_url", image_url: { url: anchorDataUrl } },
             { type: "image_url", image_url: { url: candidateDataUrl } },
           ],
@@ -369,6 +371,11 @@ async function validateComposition(
       rawModelResponse = { parseError: true, text: txt.slice(0, 500) };
     }
     validation = normalizeValidation(rawModelResponse);
+    if (art) {
+      const rawArt = rawModelResponse && typeof rawModelResponse === "object" && "artisticReview" in rawModelResponse ? rawModelResponse.artisticReview : null;
+      const review = normalizeArtisticReview(rawArt);
+      console.info(JSON.stringify({ event: "artistic_rendering_review", medium: art.medium, level: art.level, stageId, attempt, review }));
+    }
   } catch (err) {
     validation = validationOnError(err);
     rawModelResponse = { validatorException: err instanceof Error ? err.message : "unknown" };
@@ -1048,6 +1055,7 @@ export async function POST(request: NextRequest) {
         attempt,
         "master",
         AbortSignal.any([masterDeadline, AbortSignal.timeout(GENERATION_BUDGETS.masterValidationMs)]),
+        { medium, level: tutorial.difficulty },
       );
       validationMs += Date.now() - validationStarted;
 

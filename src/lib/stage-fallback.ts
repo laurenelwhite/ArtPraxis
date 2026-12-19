@@ -1,7 +1,8 @@
 "use client";
 
 import type { StageId } from "@/lib/progression";
-import { applyDilutedPigment, deepenPigment } from "@/lib/stage-tones";
+import { applyMaterialStage, previewResolution } from "@/lib/material-stage-preview";
+import type { Medium, Tutorial } from "@/lib/tutorial-schema";
 import { authorizedFetch } from "@/lib/authorized-fetch";
 
 // ============================================================================
@@ -94,17 +95,6 @@ function makeContext(w: number, h: number): { canvas: HTMLCanvasElement; ctx: Ca
 
 const lum = (r: number, g: number, b: number): number => 0.299 * r + 0.587 * g + 0.114 * b;
 
-function desaturateLighten(d: Uint8ClampedArray, satKeep: number, lighten: number): void {
-  for (let i = 0; i < d.length; i += 4) {
-    const g = lum(d[i], d[i + 1], d[i + 2]);
-    for (let c = 0; c < 3; c++) {
-      let v = g + (d[i + c] - g) * satKeep;
-      v = v + (255 - v) * lighten;
-      d[i + c] = v;
-    }
-  }
-}
-
 /**
  * Contour-oriented sketch fallback — NOT a dense Sobel edge photo filter.
  * Keeps only strong structural edges as thin pale graphite on white paper.
@@ -179,49 +169,6 @@ function pencilLines(d: Uint8ClampedArray, w: number, h: number): void {
   d.set(out);
 }
 
-/**
- * Light instructional value-study map: soft-blur then 4 light-biased bands.
- * Darkest band is dark gray (never black); highlights stay white.
- */
-function lightValueStudyMap(d: Uint8ClampedArray, w: number, h: number): void {
-  const gray = new Float32Array(w * h);
-  for (let i = 0, p = 0; i < d.length; i += 4, p++) {
-    gray[p] = lum(d[i], d[i + 1], d[i + 2]);
-  }
-
-  const soft = new Float32Array(w * h);
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      let sum = 0;
-      let n = 0;
-      for (let dy = -1; dy <= 1; dy++) {
-        for (let dx = -1; dx <= 1; dx++) {
-          const xx = Math.min(w - 1, Math.max(0, x + dx));
-          const yy = Math.min(h - 1, Math.max(0, y + dy));
-          sum += gray[yy * w + xx];
-          n++;
-        }
-      }
-      soft[y * w + x] = sum / n;
-    }
-  }
-
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const i = (y * w + x) * 4;
-      const g = soft[y * w + x];
-      const lifted = g + (255 - g) * 0.48;
-      let out: number;
-      if (lifted >= 208) out = 252;
-      else if (lifted >= 168) out = 222;
-      else if (lifted >= 118) out = 176;
-      else out = 112;
-      d[i] = d[i + 1] = d[i + 2] = out;
-      d[i + 3] = 255;
-    }
-  }
-}
-
 async function imageDataFromUrl(src: string): Promise<{
   data: ImageData;
   canvas: HTMLCanvasElement;
@@ -246,102 +193,59 @@ export async function buildStageFallback(
   masterDataUrl: string,
   stageId: StageId,
   precedingDataUrl?: string | null,
+  medium: Medium = "watercolor",
+  tutorial?: Tutorial,
 ): Promise<string> {
   const master = await imageDataFromUrl(masterDataUrl);
   const { canvas, ctx, w, h } = master;
-  const d = master.data.data;
 
   if (stageId === "finished") {
     ctx.putImageData(master.data, 0, 0);
     return canvas.toDataURL("image/png");
   }
 
+  // Spatial bandwidth increases with the actual stage. Broad early masses
+  // suppress finish details; the crop and dimensions stay exactly aligned.
+  const scale = Math.min(1, previewResolution(stageId) / Math.max(w, h));
+  const small = makeContext(Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)));
+  small.ctx.imageSmoothingQuality = "high";
+  small.ctx.drawImage(canvas, 0, 0, small.canvas.width, small.canvas.height);
+  const broad = makeContext(w, h);
+  broad.ctx.imageSmoothingQuality = "high";
+  broad.ctx.drawImage(small.canvas, 0, 0, w, h);
+  const broadMaster = broad.ctx.getImageData(0, 0, w, h);
   if (stageId === "pencil-sketch") {
-    pencilLines(d, w, h);
-    ctx.putImageData(master.data, 0, 0);
+    // Extract at planning-plate scale, not every edge of the original.
+    const sketch = small.ctx.getImageData(0, 0, small.canvas.width, small.canvas.height);
+    pencilLines(sketch.data, small.canvas.width, small.canvas.height);
+    small.ctx.putImageData(sketch, 0, 0);
+    ctx.drawImage(small.canvas, 0, 0, w, h);
     return canvas.toDataURL("image/png");
   }
 
-  // Prefer building from the preceding stage when available.
-  let foundation = master.data;
+  let foundation = ctx.createImageData(w, h);
+  foundation.data.fill(250);
   if (precedingDataUrl) {
     const prev = await imageDataFromUrl(precedingDataUrl);
-    // Match dimensions to master canvas.
     if (prev.w === w && prev.h === h) {
       foundation = prev.data;
     } else {
-      const { ctx: x2 } = makeContext(w, h);
-      const img = await loadImage(await toDataUrl(precedingDataUrl));
-      x2.drawImage(img, 0, 0, w, h);
-      foundation = x2.getImageData(0, 0, w, h);
+      const resized = makeContext(w, h);
+      resized.ctx.drawImage(prev.canvas, 0, 0, w, h);
+      foundation = resized.ctx.getImageData(0, 0, w, h);
     }
   }
-
-  const fd = foundation.data;
-  const md = new Uint8ClampedArray(d); // master pixels snapshot
-  // Suppress small texture during the broad early passes, retaining the exact
-  // composition and pigment families of the finished study.
-  let broadMaster = md;
-  if (stageId === "first-wash" || stageId === "second-wash") {
-    const scale = Math.min(1, 360 / Math.max(w, h));
-    const small = makeContext(Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)));
-    small.ctx.drawImage(canvas, 0, 0, small.canvas.width, small.canvas.height);
-    const broad = makeContext(w, h);
-    broad.ctx.imageSmoothingQuality = "high";
-    broad.ctx.drawImage(small.canvas, 0, 0, w, h);
-    broadMaster = broad.ctx.getImageData(0, 0, w, h).data;
+  // Reconstruct missing preceding passes, avoiding a near-white or finished
+  // color reset when a learner retries one isolated stage.
+  if (!precedingDataUrl && stageId !== "value-study") {
+    const prior = stageId === "first-wash" ? ["value-study"] as const
+      : stageId === "second-wash" ? ["value-study", "first-wash"] as const
+      : ["value-study", "first-wash", "second-wash"] as const;
+    for (const id of prior) applyMaterialStage(foundation.data, broadMaster.data, medium, id);
   }
-
-  switch (stageId) {
-    case "value-study": {
-      // Build a light tonal map from the master (composition lock), optionally
-      // keeping faint sketch lines from the preceding plate.
-      const valuePlate = new Uint8ClampedArray(md);
-      lightValueStudyMap(valuePlate, w, h);
-      if (precedingDataUrl) {
-        for (let i = 0; i < fd.length; i += 4) {
-          const line = lum(fd[i], fd[i + 1], fd[i + 2]);
-          // Keep only the darkest construction lines as faint graphite.
-          if (line < 160) {
-            const g = Math.min(200, 140 + line * 0.35);
-            fd[i] = fd[i + 1] = fd[i + 2] = g;
-          } else {
-            fd[i] = valuePlate[i];
-            fd[i + 1] = valuePlate[i + 1];
-            fd[i + 2] = valuePlate[i + 2];
-          }
-        }
-      } else {
-        fd.set(valuePlate);
-      }
-      break;
-    }
-    case "first-wash": {
-      if (!precedingDataUrl) {
-        pencilLines(fd, w, h);
-      }
-      applyDilutedPigment(fd, broadMaster, 0.48);
-      break;
-    }
-    case "second-wash": {
-      if (precedingDataUrl) {
-        deepenPigment(fd, broadMaster, 0.46);
-      } else {
-        desaturateLighten(fd, 0.65, 0.25);
-      }
-      break;
-    }
-    case "refinement": {
-      if (precedingDataUrl) {
-        deepenPigment(fd, md, 0.62);
-      } else {
-        desaturateLighten(fd, 0.88, 0.08);
-      }
-      break;
-    }
-    default:
-      break;
-  }
+  const step = tutorial?.steps[["pencil-sketch", "value-study", "first-wash", "second-wash", "refinement", "finished"].indexOf(stageId)];
+  const focus = step?.focusBox ? { width: w, height: h, box: step.focusBox } : undefined;
+  applyMaterialStage(foundation.data, broadMaster.data, medium, stageId, focus);
 
   ctx.putImageData(foundation, 0, 0);
   return canvas.toDataURL("image/png");

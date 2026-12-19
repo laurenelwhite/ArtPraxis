@@ -371,6 +371,7 @@ export function StageComparison({
   const targetLabel =
     resolveStageDisplayLabel(stage.id, medium, stage.title) ||
     (isSketch ? "Drawing" : "Stage");
+  const approximate = stage.id !== "finished" && Boolean(stage.visual.url) && Boolean(stage.visual.fallback);
   const variant = targetVariant(stage);
   const showOverlay = compare === "overlay";
   const showReference =
@@ -480,6 +481,7 @@ export function StageComparison({
         )}
       </div>
 
+      {showTarget && approximate && <p className="cmp-caption cmp-approximation">Stage preview — a composition-locked approximation of the finished study, not a separately painted demonstration.</p>}
       <StudyTools
         compare={compare}
         onCompareChange={onCompareChange}
