@@ -14,7 +14,7 @@
   min-height:100dvh !important;
   overflow:hidden !important;
   background-color:var(--ap-shell-background) !important;
-  background-image:url("/brand/handmade-paper.webp") !important;
+  background-image:var(--ap-paper-texture) !important;
   background-size:640px 640px;
 }
 

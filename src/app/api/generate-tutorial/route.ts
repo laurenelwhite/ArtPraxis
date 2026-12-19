@@ -12,6 +12,8 @@ import {
   resolveTutorialModel,
   tutorialUploadExceedsLimit,
 } from "@/lib/tutorial-generation-config";
+import { materialStageDirective, skillFinish } from "@/lib/artistic-profile";
+import { STAGE_ORDER } from "@/lib/stage-image-prompts";
 import { GENERATION_BUDGETS, remainingBudgetMs } from "@/lib/generation-budgets";
 import { isGpt6Model } from "@/lib/generation-models";
 import { ApiError, apiErrorJson, safeErrorDetails } from "@/lib/server/api-errors";
@@ -134,6 +136,8 @@ export async function POST(request: NextRequest) {
               type: "input_text",
               text: [
                 `Create a ${skillLevel} ${medium} lesson with exactly six ordered steps: construction, values, initial pass, development, refinement, finishing. Match each step to its medium and the reference.`,
+                "Physical stage criteria: " + STAGE_ORDER.map(id => materialStageDirective(mediumSchema.parse(medium), id)).join(" | "),
+                skillFinish(tutorialSchema.shape.difficulty.parse(skillLevel)),
                 "Map focal point, light, major shapes, and value masses once — do not restate them in every field.",
                 "Each text field: one short, concrete sentence. Steps: what to observe, make, and check. Use 4–6 materials, 3–5 palette entries, 3–5 regions, and 2–3 creative choices.",
                 "Focus rectangle only when a specific region matters; otherwise null.",

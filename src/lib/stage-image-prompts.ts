@@ -1,4 +1,5 @@
 import type { Medium, Tutorial } from "@/lib/tutorial-schema";
+import { ARTISTIC_PROFILES, materialStageDirective, skillFinish } from "@/lib/artistic-profile";
 import type { StageId } from "@/lib/progression";
 import {
   neutralizeSubjectTitle,
@@ -58,14 +59,14 @@ export const STAGE_IMAGE_SPECS: Record<StageId, StageImageSpec> = {
     intent:
       "Light instructional tonal map (~15%): 3–4 broad value groups with mostly white paper — not a grayscale painting.",
     directive:
-      "Create a light instructional value study of the exact reference composition. This is a planning diagram, not a finished monochrome painting. Preserve large areas of white paper and very light value. Simplify the scene into three or four broad tonal groups. Keep the sky almost white, the sunlit flowers light, and the foliage primarily light-to-middle gray. Use dark gray only for a few small structural accents and the deepest foliage gaps. Preserve the luminous watercolor feeling. Do not create a photographic grayscale conversion, dense graphite rendering, dramatic contrast, black areas, detailed textures, or a fully shaded finished image. Roughly 45–60% of the image should remain white or nearly white; darkest-value coverage should stay below about 10–15%; no true black.",
+      "Create a light instructional value study of the exact reference composition. This is a planning diagram, not a finished monochrome painting. Preserve large areas of white paper and very light value. Simplify the scene into three or four broad tonal groups. Keep the reference highlights light and organize shadow families; reserve dark gray for sparse structural accents. Do not create a photographic grayscale conversion, dense graphite rendering, dramatic contrast, black areas, detailed textures, or a fully shaded finished image. Roughly 45–60% of the image should remain white or nearly white; darkest-value coverage should stay below about 10–15%; no true black.",
   },
   "first-wash": {
     label: "First Wash",
     intent:
       "Pale transparent color washes over the foundation (~25–30%). Sketch faintly visible; lots of white paper.",
     directive:
-      "MINIMAL EDIT of Image 1 only: lay transparent, watery color washes over existing marks for large masses (sky/ground/foliage groups/major subjects). Keep prior lines faintly visible. Preserve white paper. No opaque coverage.",
+      "MINIMAL EDIT of Image 1 only: lay transparent, watery color washes over existing marks for large masses present in the reference. Keep prior lines faintly visible. Preserve white paper. No opaque coverage.",
   },
   "second-wash": {
     label: "Build Color",
@@ -90,8 +91,8 @@ export const STAGE_IMAGE_SPECS: Record<StageId, StageImageSpec> = {
   },
 };
 
-export function stageIntent(stageId: StageId): string {
-  return STAGE_IMAGE_SPECS[stageId].intent;
+export function stageIntent(stageId: StageId, medium: Medium = "watercolor"): string {
+  return materialStageDirective(medium, stageId);
 }
 
 const NO_TEXT =
@@ -101,7 +102,7 @@ const NO_SUBJECT_CHANGE =
   "Do not add, remove, reposition, or invent any subject or element; keep the identical composition, crop, perspective, and the exact placement and size of every subject.";
 
 const MASTER_FIDELITY =
-  "The ONLY permitted change is medium and paint style. Preserve every flower, petal cluster, leaf, stem, bud, edge, silhouette, position, scale, overlap, negative space, background shape, crop, and perspective exactly as in the reference. Do not simplify, consolidate, merge, remove, add, resize, crop differently, or rearrange any botanical or structural element. Count every major flower and foliage mass and keep each one. Keep the same overlaps and the same empty spaces between forms.";
+  "Preserve major subject count, silhouettes, positions, scale, overlaps, negative spaces, crop and perspective. Keep the original composition; simplify incidental detail and merge secondary texture into coherent painted masses without deleting major objects.";
 
 /** Shared progressive-painting constraints for every stage after the sketch. */
 const PROGRESSION_RULES = [
@@ -118,7 +119,8 @@ const PROGRESSION_RULES = [
  * uploaded reference.
  */
 export function buildMasterPrompt(tutorial: Tutorial, medium: Medium): string {
-  const surface = medium === "watercolor" ? "cold-press watercolor paper" : "the appropriate surface";
+  const profile = ARTISTIC_PROFILES[medium];
+  const surface = profile.surface;
   const subjectLabel = neutralizeSubjectTitle(tutorial.title);
   const subjectContext = [
     tutorial.title,
@@ -131,7 +133,7 @@ export function buildMasterPrompt(tutorial: Tutorial, medium: Medium): string {
   const parts = [
     `Edit the provided reference photograph into one finished, fully resolved master ${medium} painting on ${surface}.`,
     `Lesson subject: ${subjectLabel}.`,
-    "This is an image-to-image transfer of the SAME scene — not a reinterpretation, not a redesign, and not a simplified study.",
+    "This is an image-to-image transfer of the SAME scene — not a redesign or new composition. Simplification of incidental detail is encouraged according to skill.",
     MASTER_FIDELITY,
     NO_SUBJECT_CHANGE,
     NO_TEXT,
@@ -142,33 +144,12 @@ export function buildMasterPrompt(tutorial: Tutorial, medium: Medium): string {
   }
 
   parts.push(
-    `Material language: ${mediumLanguage(medium)}.`,
-    "Render it as a professional, gallery-quality painting — this is the finished target the whole lesson builds toward.",
-    "Match the reference’s geometry as if tracing it under translucent paper, then painting within those exact contours.",
+    profile.finish,
+    skillFinish(tutorial.difficulty),
+    "Avoid: " + profile.avoid + " No cartoon, anime, vector illustration, universal dark contour, decorative stylization, or photographic copy. Make the paint or drawing medium unmistakable.",
   );
 
   return parts.join(" ");
-}
-
-function mediumLanguage(medium: Medium): string {
-  switch (medium) {
-    case "watercolor":
-      return "transparent watercolor on cold-press paper — luminous washes, granulation, and preserved paper whites";
-    case "acrylic":
-      return "acrylic on paper — from thin transparent washes to opaque layers";
-    case "oil":
-      return "oil on primed panel — from thin underpainting to thicker, opaque passages";
-    case "pastel":
-      return "soft pastel on toned paper — layered, broken strokes";
-    case "charcoal":
-      return "charcoal on paper — tonal, no color";
-    case "pencil":
-      return "graphite pencil on paper — tonal, no color";
-    case "pen":
-      return "pen and ink — line work with tonal hatching";
-    default:
-      return `${medium} on paper`;
-  }
 }
 
 function sketchMediumGuidance(medium: Medium): string {
@@ -187,14 +168,14 @@ function sketchMediumGuidance(medium: Medium): string {
  * Input: reference or master (composition anchor). Output: light transfer drawing.
  */
 export function buildSketchPrompt(medium: Medium): string {
-  const surface = medium === "watercolor" ? "cold-press watercolor paper" : "bright white paper";
+  const surface = ARTISTIC_PROFILES[medium].surface;
   return [
-    "Convert the provided reference image into a beginner-friendly pencil construction drawing for a traditional watercolor instruction book.",
-    "This is an in-progress painting stage at about 5% completion — a light transfer drawing for tracing, not a finished artwork.",
+    "Convert the provided reference into a sparse preparatory construction drawing for a traditional " + medium + " instructional lesson.",
+    "This is an in-progress painting stage at about 5% completion — a light construction drawing, not a finished artwork.",
     "This is NOT a photo edge filter, Sobel/threshold effect, shaded grayscale rendering, or tonal study.",
     "Preserve the exact composition, crop, perspective, and major proportions of the source.",
-    `Draw only with very light graphite contour lines on ${surface}. Use clean, sparse construction lines for major shapes only.`,
-    "Include primary architectural forms, figure silhouettes, large bush and tree masses, and broad foliage shapes.",
+    "Use " + surface + ". " + materialStageDirective(medium, "pencil-sketch"),
+    "Include only the major shapes actually present in the reference.",
     "Omit fine texture, interior detail, facial micro-features, crosshatching, dense shading, filled black or dark-gray masses, and photorealistic edge-detection effects.",
     "White or natural paper must remain dominant. Almost no shading.",
     "Add only the work appropriate to this stage. Do not render details belonging to later stages.",
@@ -240,45 +221,26 @@ export function buildStageImagePrompt(params: {
     ].join(" ");
   }
 
-  const spec = STAGE_IMAGE_SPECS[stageId];
-  const completion = STAGE_COMPLETION_TARGET[stageId];
+  const completion = STAGE_COMPLETION_TARGET[stageId].split(" — ")[0];
 
   return [
     "INPUT IMAGE ROLES (strict):",
     "IMAGE 1 = the current in-progress painting. This is the editable canvas. You MUST preserve its visible marks, subject placement, proportions, and construction history.",
     "IMAGE 2 = the finished master painting used ONLY as secondary visual guidance for color temperature, paint quality, and intended final direction. Do NOT copy Image 2’s finish level. Do NOT regenerate the scene from Image 2.",
-    `Advance IMAGE 1 into the "${spec.label}" stage (plate ${index} of ${total}) for a ${medium} lesson.`,
+    `Advance IMAGE 1 into the "${stageId}" stage (plate ${index} of ${total}) for a ${medium} lesson.`,
     `Target visual completion: ${completion}.`,
-    "Perform a MINIMAL edit: add only one thin layer of work on top of IMAGE 1. Most pixels of IMAGE 1 should remain recognizable.",
+    "Perform a localized material-appropriate edit: add one believable passage of work over IMAGE 1. Preserve the visible construction and earlier marks where physically appropriate.",
     "If IMAGE 1 and IMAGE 2 conflict, IMAGE 1 wins for structure; IMAGE 2 may only hint color/value direction.",
     PROGRESSION_RULES,
     NO_SUBJECT_CHANGE,
     NO_TEXT,
-    `Material language: ${mediumLanguage(medium)}.`,
-    spec.directive,
-    stageExtraGuard(stageId),
+    materialStageDirective(medium, stageId),
+    "Lesson step (subject-specific): " + (tutorial.steps[index - 1]?.visualCue ?? "") + " " + (tutorial.steps[index - 1]?.technique ?? ""),
+    "Avoid: " + ARTISTIC_PROFILES[medium].avoid,
+    "No global opacity or filter adjustment of a finished image. Show genuinely unresolved areas and uneven progression.",
     simplificationFor(tutorial.difficulty),
     "Present one clean demonstration image — not a photograph of a desk, not a collage, and no text or labels.",
   ].join(" ");
-}
-
-function stageExtraGuard(stageId: StageId): string {
-  switch (stageId) {
-    case "value-study":
-      return [
-        "SCOPE LIMIT: light planning diagram only.",
-        "NEGATIVE CONSTRAINTS (must avoid): photographic grayscale conversion; dense graphite shading; dramatic contrast; true black or near-black fills; dark or mid-gray sky; shading inside every object; detailed petal/leaf/texture rendering; a fully shaded finished monochrome painting; medium-dark overall tonality.",
-        "REQUIRED: keep sky almost white; keep sunlit flowers very light; group distant trees/garden into soft middle values; darkest gray only for sparse structural accents and deep foliage gaps; 3–4 broad value groups; most of the paper remains white or nearly white.",
-      ].join(" ");
-    case "first-wash":
-      return "SCOPE LIMIT: add transparent color OVER existing marks ONLY. Do not erase or replace the foundation. Sketch/value marks must remain faintly readable.";
-    case "second-wash":
-      return "SCOPE LIMIT: deepen SELECTED existing areas ONLY. Do not globally repaint. Preserve lighter passages from IMAGE 1.";
-    case "refinement":
-      return "SCOPE LIMIT: adjust focal details ONLY. Leave secondary areas as they appear in IMAGE 1.";
-    default:
-      return "";
-  }
 }
 
 export interface StageImagePrompt {

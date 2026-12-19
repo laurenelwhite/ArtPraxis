@@ -7,7 +7,9 @@
  */
 :root{
   /* Foundational color tokens */
-  --ap-color-paper-canvas:var(--artpraxis-warm-white);
+  /* Owner-approved lighter cotton-rag canvas; canonical warm white remains unchanged. */
+  --ap-color-paper-canvas:#F8F5ED;
+  --ap-paper-texture:linear-gradient(rgba(252,250,245,.52),rgba(252,250,245,.52)),url("/brand/handmade-paper.webp");
   --ap-color-paper-elevated:#F7F2EA;
   --ap-color-paper-inset:var(--artpraxis-warm-white);
   --ap-color-paper-muted:#e9e0d4;
@@ -125,7 +127,7 @@
   --ap-layout-workspace-width:min(100%, 640px);
 
   /* Shell tokens */
-  --ap-shell-background:var(--color-warm-white);
+  --ap-shell-background:var(--ap-color-paper-canvas);
   --ap-shell-header-background:rgba(242, 236, 227, 0.94);
   --ap-shell-header-border:rgba(44, 62, 86, 0.17);
   --ap-shell-header-shadow:0 5px 18px rgba(44, 62, 86, 0.035);

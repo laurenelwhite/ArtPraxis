@@ -23,6 +23,7 @@ import {
 } from "@/lib/progression-errors";
 import type { Medium, Tutorial } from "@/lib/tutorial-schema";
 import { STAGE_ORDER, buildStageImagePrompt } from "@/lib/stage-image-prompts";
+import { MATERIAL_PREVIEW_VERSION, needsMaterialPreviewUpgrade } from "@/lib/material-stage-preview";
 import { buildStageFallback, toDataUrl } from "@/lib/stage-fallback";
 import { normalizeGenerationStatus, type GenerationStatus, type StageId, type StageImageRecord } from "@/lib/progression";
 import {
@@ -1276,7 +1277,7 @@ async function processStage(existing: StageImageRecord, ctx: StageContext): Prom
     } else if (img?.fallback && (response.master?.dataUrl || ctx.masterImageUrl)) {
       console.warn(`[progression] deterministic fallback for "${stageId}" (AI validation failed).`);
       const source = response.master?.dataUrl || ctx.masterImageUrl!;
-      const fb = await buildStageFallback(source, stageId, ctx.precedingUrl);
+      const fb = await buildStageFallback(source, stageId, ctx.precedingUrl, ctx.medium, ctx.tutorial);
       url = await uploadDataUrl(ctx.uid, ctx.projectId, stageId, fb);
       opts = { validated: false, fallback: true, previewSource: "master" };
     } else if (img?.url) {
@@ -1389,6 +1390,8 @@ async function seedStagePreviews(
   docData: ProgressionDoc,
   sourceImageUrl: string,
   source: "reference" | "master",
+  medium: Medium,
+  tutorial: Tutorial,
 ): Promise<StageImageRecord[]> {
   const stages = [...docData.stages];
   if (source === "master") {
@@ -1474,7 +1477,7 @@ async function seedStagePreviews(
       if (s.generationStatus === "ready" && s.targetImageUrl) continue;
     } else if (masterTargetsAreFinal) {
       // Already ready with a master-derived (or AI) target.
-      if (s.generationStatus === "ready" && s.targetImageUrl) {
+      if (s.generationStatus === "ready" && s.targetImageUrl && !needsMaterialPreviewUpgrade(s)) {
         if (s.stageId !== "finished") {
           try {
             chainDataUrl = await toDataUrl(s.targetImageUrl);
@@ -1549,7 +1552,7 @@ async function seedStagePreviews(
 
     let generatedFallback: string | null = null;
     try {
-      const intendedStorageName = s.stageId;
+      const intendedStorageName = s.stageId + "-preview-v" + MATERIAL_PREVIEW_VERSION;
       console.info(
         "[progression] preview seed starting",
         sanitizeProgressionLogObject({
@@ -1568,6 +1571,8 @@ async function seedStagePreviews(
         sourceDataUrl,
         s.stageId,
         precedingForFallback,
+        medium,
+        tutorial,
       );
 
       console.info(
@@ -1581,7 +1586,7 @@ async function seedStagePreviews(
         }),
       );
 
-      const url = await uploadDataUrl(uid, projectId, s.stageId, generatedFallback);
+      const url = await uploadDataUrl(uid, projectId, intendedStorageName, generatedFallback);
       chainDataUrl = generatedFallback;
 
       console.info(
@@ -1590,7 +1595,7 @@ async function seedStagePreviews(
           projectId,
           stageId: s.stageId,
           source,
-          storagePath: `users/${uid}/projects/${projectId}/stages/${s.stageId}.${STAGE_UPLOAD_EXT}`,
+          storagePath: `users/${uid}/projects/${projectId}/stages/${intendedStorageName}.${STAGE_UPLOAD_EXT}`,
         }),
       );
 
@@ -1606,6 +1611,7 @@ async function seedStagePreviews(
         failureSource: null,
         validated: false,
         fallback: true,
+        previewVersion: MATERIAL_PREVIEW_VERSION,
         previewSource: masterTargetsAreFinal ? null : source,
         createdAt: Date.now(),
       };
@@ -1703,7 +1709,7 @@ function stagesNeedDeterministicWork(stages: StageImageRecord[]): boolean {
     if (s.generationStatus === "failed") return false;
     if (!s.targetImageUrl) return true;
     if (s.generationStatus === "pending" || s.generationStatus === "generating") return true;
-    if (s.previewSource === "reference") return true;
+    if (s.previewSource === "reference" || needsMaterialPreviewUpgrade(s)) return true;
     return false;
   });
 }
@@ -2189,7 +2195,7 @@ async function orchestrateProgressionInner(params: {
       return "ran";
     }
 
-    const stages = await seedStagePreviews(uid, projectId, docData, docData.masterImageUrl!, "master");
+    const stages = await seedStagePreviews(uid, projectId, docData, docData.masterImageUrl!, "master", medium, tutorial);
     docData = { ...docData, stages };
 
     if (!ENABLE_AI_STAGE_REFINEMENT) {
@@ -2816,7 +2822,7 @@ export async function retryStageTarget(params: {
     if (!ENABLE_AI_STAGE_REFINEMENT) {
       stages[idx] = { ...stages[idx], generationStatus: "pending", targetImageUrl: null, error: null };
       await persist(uid, projectId, { stages }, true);
-      return await seedStagePreviews(uid, projectId, { ...docData, stages }, docData.masterImageUrl, "master");
+      return await seedStagePreviews(uid, projectId, { ...docData, stages }, docData.masterImageUrl, "master", medium, tutorial);
     }
     stages[idx] = { ...stages[idx], generationStatus: "generating", error: null };
     await persist(uid, projectId, { stages: [...stages] }, true);

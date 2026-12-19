@@ -46,7 +46,7 @@ body{
  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
  background-color:var(--bg);
  /* A small raster material texture, not an expensive live turbulence filter. */
- background-image:url("/brand/handmade-paper.webp");
+ background-image:var(--ap-paper-texture);
  background-repeat:repeat;
  background-size:640px 640px;
 }
@@ -13656,3 +13656,5 @@ body{
   max-width:100%;
   object-fit:contain;
 }
+
+.cmp-approximation{color:var(--ap-color-ink-muted);font-size:.875rem;line-height:1.5;margin:.55rem 0}
