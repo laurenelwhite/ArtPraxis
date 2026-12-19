@@ -51,3 +51,9 @@ test("abandoned regeneration becomes retryable but a live lease or saved candida
   assert.equal(recoverAbandonedRegeneration("candidateReady", null, 0, 100_000), "candidateReady");
   assert.equal(recoverAbandonedRegeneration("queued", null, 0, 100_000), "queued");
 });
+
+test("tutorial route, browser and quota deadlines are coordinated", () => {
+  assert.ok(b.tutorialProviderMs < b.tutorialServerMs);
+  assert.ok(b.tutorialServerMs < b.tutorialClientMs);
+  assert.ok(b.tutorialClientMs < b.tutorialQuotaLeaseMs);
+});

@@ -1,5 +1,6 @@
 import type { Medium, Tutorial } from "@/lib/tutorial-schema";
 import { buildStageImagePrompt, stageIntent } from "@/lib/stage-image-prompts";
+import { getMediumLanguage } from "@/lib/medium-language";
 import { ENABLE_AI_STAGE_REFINEMENT } from "@/lib/feature-flags";
 
 // The fixed six-stage watercolor-textbook workflow. This order is intentional
@@ -204,91 +205,58 @@ function fromPhase(intro: string, group: Step[], fallbackMistake: string): Stage
   };
 }
 
-function stageContent(id: StageId, tutorial: Tutorial, phases: [Step[], Step[], Step[]]): StageContent {
+/** Medium-specific fallback guidance, used for older saved tutorials as well. */
+const MEDIUM_PASSES: Record<Medium, [string, string, string]> = {
+  watercolor: ["Lay the large pale washes, reserving the light paper.", "Develop the values and color with controlled layering.", "Let each wash settle before adding the next."],
+  acrylic: ["Block in large value and color masses.", "Develop form in successive layers with intentional edges.", "Avoid covering useful earlier layers with unnecessary detail."],
+  oil: ["Block in the main value masses with a lean underpainting.", "Model form with mixed values and temperature shifts.", "Avoid overworking wet layers or muddying mixtures."],
+  pastel: ["Place the broad value masses with light pastel pressure.", "Build color and form while preserving paper tooth.", "Avoid filling the paper tooth too early."],
+  charcoal: ["Mass the broad shadows with charcoal, reserving the light paper.", "Develop form through careful value transitions and selective lifting.", "Avoid smudging every edge or losing the light shapes."],
+  pencil: ["Establish broad values with light graphite marks.", "Build form with directional hatching and controlled pressure.", "Avoid pressing hard before the value relationships are established."],
+  pen: ["Establish structure with economical line and sparse hatching.", "Build value by varying line density and spacing.", "Avoid uniform cross-hatching that flattens the form."],
+};
+
+function stageContent(id: StageId, tutorial: Tutorial, phases: [Step[], Step[], Step[]], medium: Medium): StageContent {
   const { composition, valueMap, creativeChoices, overview, steps } = tutorial;
+  const [firstPass, secondPass, passMistake] = MEDIUM_PASSES[medium];
+  const stageIndex = STAGE_META.findIndex(stage => stage.id === id);
+  // New six-step tutorials map directly to the fixed six demonstration stages.
+  // Older tutorials retain their established phase grouping without losing content.
+  const step = steps.length === STAGE_META.length ? steps[stageIndex] : undefined;
+  const withStep = (content: StageContent): StageContent => step ? {
+    explanation: [step.instruction, content.explanation].filter(Boolean).join(" "),
+    goals: clean([step.objective, ...content.goals]),
+    commonMistakes: clean([step.commonMistake, ...content.commonMistakes]),
+    proTips: clean([step.technique, step.visualCue, ...content.proTips]),
+  } : content;
   switch (id) {
     case "pencil-sketch":
-      return {
-        explanation: `Before any paint, transfer the composition as a light pencil construction. Reduce the scene to essential contours, the major shapes, and correct proportions — placing the focal point (${composition.focalPoint}) without over-drawing. This is the amount of drawing you need before you begin painting.`,
-        goals: clean([
-          "Transfer the composition accurately without over-drawing",
-          `Place the focal point: ${composition.focalPoint}`,
-          "Establish correct proportions and major shape boundaries",
-          ...composition.majorShapes.slice(0, 2).map((s) => `Locate the ${s}`),
-        ]),
-        commonMistakes: clean([
-          "Drawing heavier and more detailed than you think — keep it lighter and simpler.",
-          "Outlining every object instead of placing major shapes and negative spaces.",
-          steps[0]?.commonMistake,
-        ]),
-        proTips: clean([
-          "Keep graphite light enough to disappear under paint.",
-          `Squint to simplify what you see: ${valueMap.squintTest}`,
-          "Check angles, proportions, and negative spaces — not fussy outlines.",
-        ]),
-      };
+      return withStep({
+        explanation: `Establish a light construction drawing of the reference, placing the focal point (${composition.focalPoint}) and checking proportions before developing details.`,
+        goals: clean([`Place the focal point: ${composition.focalPoint}`, "Establish major shape boundaries and proportions", ...composition.majorShapes.slice(0, 2)]),
+        commonMistakes: ["Outlining every object instead of placing major shapes and negative spaces.", "Committing to heavy marks before checking proportions."],
+        proTips: clean([`Squint to simplify: ${valueMap.squintTest}`, "Check angles, proportions and negative spaces."]),
+      });
     case "value-study":
-      return {
-        explanation:
-          "Before adding watercolor, reduce the scene into a few broad light and dark shapes. This helps you preserve the bright sky, separate the flowers from the foliage, and identify where the strongest contrast will eventually sit. This is not a finished grayscale painting. Most of the paper should remain light.",
-        goals: clean([
-          "Keep the sky and sunlit flowers nearly white",
-          "Group distant trees and garden into soft middle values",
-          "Reserve the darkest marks for small deep-foliage accents and a few structural notes",
-          "Aim for about three or four value groups: white paper, very light gray, soft middle gray, and a little dark gray",
-          `Lights: ${valueMap.lights}`,
-          `Midtones: ${valueMap.midtones}`,
-          `Darks: ${valueMap.darks}`,
-        ]),
-        commonMistakes: clean([
-          "Treating the value study like a finished black-and-white painting.",
-          "Shading every flower and leaf instead of massing broad shapes.",
-          "Making the sky or sunlit flowers mid-gray or darker.",
-          "Using true black or covering most of the paper with dark tones.",
-        ]),
-        proTips: clean([
-          "Squint: if you still see petal texture, simplify further.",
-          `Keep the darkest dark sparse and near the focal point: ${composition.focalPoint}`,
-          "Reserve whites now — they are hard to recover later.",
-        ]),
-      };
+      return withStep({
+        explanation: "Simplify the actual reference into broad light, middle and dark value shapes. Establish the light direction and strongest contrast before adding detail.",
+        goals: clean([`Lights: ${valueMap.lights}`, `Midtones: ${valueMap.midtones}`, `Darks: ${valueMap.darks}`, `Light direction: ${composition.lightDirection}`]),
+        commonMistakes: ["Treating the value study as the finished work.", "Breaking broad value families into distracting small details."],
+        proTips: clean([valueMap.squintTest, composition.valuePlan, `Check the focal region: ${composition.focalPoint}`]),
+      });
     case "first-wash":
-      return fromPhase(
-        "Lay in the lightest, largest washes first, keeping edges soft and the color clean and transparent.",
-        phases[0],
-        "Going too dark or too opaque in the first pass.",
-      );
+      return withStep(fromPhase(firstPass, step ? [] : phases[0], passMistake));
     case "second-wash":
-      return fromPhase(
-        "Build the midtones with a second, more deliberate layer and start shaping form and local color.",
-        phases[1],
-        "Muddying color by overworking a layer before it dries.",
-      );
+      return withStep(fromPhase(secondPass, step ? [] : phases[1], passMistake));
     case "refinement":
-      return fromPhase(
-        "Deepen the darks, sharpen the focal point, and add only the details that earn their place.",
-        phases[2],
-        "Adding detail everywhere and flattening the focal point.",
-      );
+      return withStep(fromPhase("Deepen the darks, clarify edges and sharpen focal detail selectively.", step ? [] : phases[2], "Adding detail everywhere and flattening the focal point."));
     case "finished":
-      return {
+      return withStep({
         explanation: overview,
-        goals: clean([
-          "Unify the painting and confirm the focal point reads first",
-          `Verify the value plan holds: ${composition.valuePlan}`,
-          "Step back and judge the piece as a whole",
-        ]),
-        commonMistakes: clean([
-          "Overworking — knowing when to stop keeps the painting fresh.",
-          steps[steps.length - 1]?.commonMistake,
-        ]),
-        proTips: clean([
-          ...creativeChoices,
-          steps[steps.length - 1]?.technique,
-        ]),
-      };
-    default:
-      return { explanation: "", goals: [], commonMistakes: [], proTips: [] };
+        goals: clean(["Check that the focal point reads first", `Verify the value plan: ${composition.valuePlan}`, "Step back and judge the piece as a whole"]),
+        commonMistakes: ["Overworking the piece after its visual hierarchy is clear."],
+        proTips: clean(creativeChoices),
+      });
   }
 }
 
@@ -398,6 +366,9 @@ export function buildProgression(
 ): ProgressionStage[] {
   const phases = phaseSteps(tutorial.steps);
   const total = STAGE_META.length;
+  const language = getMediumLanguage(medium);
+  const titles = [language.stageTerminology.sketch, language.stageTerminology.value, language.stageTerminology.firstPass, language.stageTerminology.secondPass, language.stageTerminology.refinement, language.stageTerminology.final];
+  const exactStep = (id: StageId) => tutorial.steps.length === total ? tutorial.steps[STAGE_META.findIndex(stage => stage.id === id)] : undefined;
   const totalMinutes = tutorial.estimatedMinutes;
   const toColor = (c: Tutorial["palette"][number]): PaintColor => ({
     name: c.name,
@@ -423,15 +394,17 @@ export function buildProgression(
   const phaseMinutes = (group: Step[]) => group.reduce((sum, s) => sum + (s.estimatedMinutes || 0), 0);
 
   function checkpointFor(id: StageId): string {
+    const step = exactStep(id);
+    if (step?.checkpoint) return step.checkpoint;
     switch (id) {
       case "pencil-sketch":
-        return "The major shapes and negative spaces should read correctly before adding paint.";
+        return "The major shapes and negative spaces should read correctly before developing details.";
       case "value-study":
         return firstSentence(tutorial.valueMap.squintTest) || "Three values read clearly when you squint.";
       case "first-wash":
-        return phases[0][0]?.checkpoint || "Washes stay light, clean, and transparent.";
+        return phases[0][0]?.checkpoint || MEDIUM_PASSES[medium][0];
       case "second-wash":
-        return phases[1][0]?.checkpoint || "Midtones shape the forms without going muddy.";
+        return phases[1][0]?.checkpoint || MEDIUM_PASSES[medium][1];
       case "refinement":
         return phases[2][0]?.checkpoint || "Darks and focal detail placed with restraint.";
       case "finished":
@@ -451,23 +424,25 @@ export function buildProgression(
     else if (id === "finished") { colors = fullPalette.slice(0, 6); minutes = Math.round(totalMinutes * 0.1); }
     else if (id === "pencil-sketch") { minutes = Math.round(totalMinutes * 0.15); }
     else { minutes = Math.round(totalMinutes * 0.12); } // value-study
+    const step = exactStep(id);
+    if (step) { colors = phaseColors([step]); minutes = step.estimatedMinutes; }
     return {
       goal: firstSentence(content.goals[0] ?? content.explanation),
       brush: brushFor(medium, phase),
       brushPressure: PRESSURE[phase],
-      brushPurpose: BRUSH_PURPOSE[id],
+      brushPurpose: id === "first-wash" ? MEDIUM_PASSES[medium][0] : id === "second-wash" ? MEDIUM_PASSES[medium][1] : BRUSH_PURPOSE[id],
       water: waterFor(medium, phase),
       wetness: WETNESS[id],
       colors,
       estimatedMinutes: Math.max(3, minutes),
       watchOut: content.commonMistakes[0] ?? "Don't rush — let each stage settle before the next.",
       checkpoint: checkpointFor(id),
-      insight: INSIGHT[id],
+      insight: medium === "watercolor" ? INSIGHT[id] : ({ "pencil-sketch": "Accurate structure supports a confident study.", "value-study": "Value relationships carry the form.", "first-wash": "This stage is practice, not proof.", "second-wash": "Progress comes from deliberate passes.", refinement: "Every study moves you forward.", finished: "Leave room to learn from the next study." }[id]),
     };
   }
 
   return STAGE_META.map((meta, i) => {
-    const content = stageContent(meta.id, tutorial, phases);
+    const content = stageContent(meta.id, tutorial, phases, medium);
     const record = targets.find((t) => t.stageId === meta.id);
     const url = record?.targetImageUrl || null;
     // Preserve generating/failed even when a deterministic preview URL is present.
@@ -487,7 +462,7 @@ export function buildProgression(
     return {
       id: meta.id,
       index: i + 1,
-      title: meta.title,
+      title: meta.id === "finished" ? `Finished ${language.completedWorkNoun}` : titles[i],
       kicker: `Stage ${String(i + 1).padStart(2, "0")} of ${String(total).padStart(2, "0")}`,
       ...content,
       visual: {

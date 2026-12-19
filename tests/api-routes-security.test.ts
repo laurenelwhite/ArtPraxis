@@ -81,7 +81,8 @@ beforeEach(() => {
         responses: {
           parse: async (params: Record<string, unknown>) => {
             assert.equal(params.model, "gpt-6.1-terra");
-            assert.deepEqual(params.reasoning, { effort: "low" });
+            assert.deepEqual(params.reasoning, { effort: "none" });
+            assert.equal(params.max_output_tokens, 6500);
             openaiCalls += 1;
             return { output_parsed: tutorialOutput };
           },

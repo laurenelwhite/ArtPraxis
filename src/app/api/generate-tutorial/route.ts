@@ -12,6 +12,7 @@ import {
   resolveTutorialModel,
   tutorialUploadExceedsLimit,
 } from "@/lib/tutorial-generation-config";
+import { GENERATION_BUDGETS, remainingBudgetMs } from "@/lib/generation-budgets";
 import { isGpt6Model } from "@/lib/generation-models";
 import { ApiError, apiErrorJson, safeErrorDetails } from "@/lib/server/api-errors";
 import { authenticateRequest } from "@/lib/server/api-auth";
@@ -25,7 +26,7 @@ import { quotaConfigFromEnv, type Reservation } from "@/lib/server/generation-qu
 import { getSecurityDeps } from "@/lib/server/security-deps";
 
 export const runtime = "nodejs";
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 function jsonByteLength(value: unknown): number {
   return Buffer.byteLength(JSON.stringify(value), "utf8");
@@ -33,6 +34,7 @@ function jsonByteLength(value: unknown): number {
 
 export async function POST(request: NextRequest) {
   const requestStartedAt = Date.now();
+  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(GENERATION_BUDGETS.tutorialServerMs)]);
   let requestParseMs = 0;
   let modelRequestMs = 0;
   let normalizationMs = 0;
@@ -100,13 +102,16 @@ export async function POST(request: NextRequest) {
 
     const deps = getSecurityDeps();
     const quota = quotaConfigFromEnv();
-    quota.leaseMs = Math.min(quota.leaseMs, 90_000);
+    quota.leaseMs = GENERATION_BUDGETS.tutorialQuotaLeaseMs;
     reservation = await deps.quotaStore.reserve(user.uid, "tutorial", quota);
 
     const modelStarted = Date.now();
+    const providerBudget = Math.min(GENERATION_BUDGETS.tutorialProviderMs, remainingBudgetMs(requestStartedAt, GENERATION_BUDGETS.tutorialServerMs));
+    if (providerBudget < 1000 || signal.aborted) throw new ApiError(504, "ERR_TUTORIAL_TIMEOUT", "Writing your lesson took too long. Try creating it again.");
     const response = await deps.openai().responses.parse({
       model,
-      ...(isGpt6Model(model) ? { reasoning: { effort: "low" as const } } : {}),
+      ...(isGpt6Model(model) ? { reasoning: { effort: "none" as const } } : {}),
+      max_output_tokens: 6500,
       input: [
         {
           role: "system",
@@ -128,9 +133,9 @@ export async function POST(request: NextRequest) {
             {
               type: "input_text",
               text: [
-                `Create a ${skillLevel} ${medium} lesson with 6–10 ordered steps.`,
+                `Create a ${skillLevel} ${medium} lesson with exactly six ordered steps: construction, values, initial pass, development, refinement, finishing. Match each step to its medium and the reference.`,
                 "Map focal point, light, major shapes, and value masses once — do not restate them in every field.",
-                "Each text field: one or two short sentences. Steps: what to observe, mix, place, and check.",
+                "Each text field: one short, concrete sentence. Steps: what to observe, make, and check. Use 4–6 materials, 3–5 palette entries, 3–5 regions, and 2–3 creative choices.",
                 "Focus rectangle only when a specific region matters; otherwise null.",
                 "Palette step names must exactly match palette[].name.",
               ].join(" ")
@@ -140,7 +145,7 @@ export async function POST(request: NextRequest) {
         }
       ],
       text: { format: zodTextFormat(tutorialSchema, "artpraxis_visual_tutorial") }
-    }, { timeout: 50_000, maxRetries: 0 });
+    }, { timeout: providerBudget, signal, maxRetries: 0 });
     modelRequestMs = Date.now() - modelStarted;
 
     if (!response.output_parsed) {
@@ -189,7 +194,7 @@ export async function POST(request: NextRequest) {
 
     console.error(JSON.stringify({ event: "tutorial_generation_failed", model, ...safeErrorDetails(error) }));
 
-    if (error instanceof OpenAI.APIConnectionTimeoutError) {
+    if (signal.aborted || error instanceof OpenAI.APIConnectionTimeoutError) {
       return NextResponse.json(
         { error: "Writing your lesson took too long. Try creating it again." },
         { status: 504 },

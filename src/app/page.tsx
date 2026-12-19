@@ -71,16 +71,6 @@ const supportedMedia = [
     kind: "Tonal drawing",
     body: "Measure gesture and proportion, mass the shadows, lift light with an eraser, and control the edge hierarchy.",
   },
-  {
-    name: "Pencil",
-    kind: "Graphite drawing",
-    body: "Construct the shapes lightly, check proportions, build value with hatching, and refine form without overworking it.",
-  },
-  {
-    name: "Pen",
-    kind: "Ink drawing",
-    body: "Plan the structure, vary line weight, build value through hatching and density, and reserve the darkest marks for focus.",
-  },
 ];
 
 export default function Home() {
@@ -179,7 +169,7 @@ export default function Home() {
             <span className="home-process-number" aria-hidden="true">2</span>
             <div>
               <h3>Choose how you want to work</h3>
-              <p>Select one of seven supported media and, if you wish, set the lesson for beginner, intermediate, or advanced practice.</p>
+              <p>Select one of five supported media and, if you wish, set the lesson for beginner, intermediate, or advanced practice.</p>
             </div>
           </li>
           <li>
@@ -271,7 +261,7 @@ export default function Home() {
       <section className="home-close">
         <p className="eyebrow">Practice. Progress. Master.</p>
         <h2 className="display-sm">Choose a reference. Build the skills to make it your own.</h2>
-        <p>Start with watercolor, acrylic, oil, pastel, charcoal, pencil, or pen.</p>
+        <p>Start with watercolor, acrylic, oil, pastel, or charcoal.</p>
         <Link className="btn-solid btn-lg btn-branded" href="/studio/new">
           <Icon name="plus" size={18} />Create a lesson
         </Link>

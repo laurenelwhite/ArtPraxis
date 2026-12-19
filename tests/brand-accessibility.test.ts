@@ -52,6 +52,7 @@ test("runtime brand assets use approved palette and real raster paper without cy
   assert.match(publicCss,/url\("\/brand\/handmade-paper.webp"\)/);
   assert.match(shell,/url\("\/brand\/handmade-paper.webp"\)/);
   assert.doesNotMatch(shell,/feTurbulence/);
+  assert.doesNotMatch(publicCss,/feTurbulence/);
   assert.ok(contrast("#56634C","#F2ECE3")>=4.5);
   assert.ok(contrast("#8E8374","#F2ECE3")>=3);
 });

@@ -4,6 +4,10 @@
  * browser expires, and locks outlive the work they protect.
  */
 export const GENERATION_BUDGETS = {
+  tutorialProviderMs: 95_000,
+  tutorialServerMs: 110_000,
+  tutorialClientMs: 130_000,
+  tutorialQuotaLeaseMs: 150_000,
   referenceFetchMs: 20_000,
   masterServerMs: 165_000,
   masterEditMs: 125_000,

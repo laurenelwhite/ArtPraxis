@@ -31,11 +31,12 @@ import {
 import { prepareTutorialAnalysisImage } from "@/lib/tutorial-analysis-image";
 import { MAX_TUTORIAL_UPLOAD_BYTES } from "@/lib/tutorial-generation-config";
 import { creatorFailureMessage } from "@/lib/generation-preflight";
+import { GENERATION_BUDGETS } from "@/lib/generation-budgets";
 import { runNewLessonAttempt } from "@/lib/lesson-creation-flow";
 
 const ACCEPTED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_BYTES = MAX_TUTORIAL_UPLOAD_BYTES;
-const TUTORIAL_TIMEOUT_MS = 70_000;
+
 const REFERENCE_TIMEOUT_MS = 90_000;
 
 function validateImageFile(next: File | null): string | null {
@@ -176,7 +177,7 @@ export function LessonCreator() {
         },
         requestTutorial: async () => {
           const t = Date.now();
-          const deadline = AbortSignal.timeout(TUTORIAL_TIMEOUT_MS);
+          const deadline = AbortSignal.timeout(GENERATION_BUDGETS.tutorialClientMs);
           try {
             const analysis = await analysisPromise;
             const response = await authorizedFetch("/api/generate-tutorial", {

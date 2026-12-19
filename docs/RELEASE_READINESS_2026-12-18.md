@@ -69,3 +69,37 @@ The browser remains the progression orchestrator and Storage uploader; heartbeat
   changing the original portfolio archive or development fixture.
 - No feature additions. Home editorial photo is decorative, text remains on
   high-contrast paper; mobile stacking and 44px primary controls are explicit.
+
+## Production verification and timeout follow-up — December 18
+
+- Provider project ArtPraxis Production was updated to allow the three migrated
+  model IDs; the existing $25 monthly spending limit, alerts, authentication,
+  production quota settings and Firebase rules remained unchanged.
+- Source upload `build-2026-12-18-000` is confirmed current. On the authenticated
+  live charcoal lesson, the existing failed finished study was retried and saved:
+  reference fetch 0.761 s, normalize 1.480 s, image edit 10.185 s, validation
+  6.380 s, encode 0.541 s, server total 19.577 s, API round-trip 20.390 s,
+  Storage upload 2.024 s and Firestore persistence 0.451 s. Entire master
+  pipeline 23.260 s. Final and reference both loaded after reload; five derived
+  stage images and finished stage were saved. This is one real observation, not
+  a latency percentile.
+- Fresh beginner watercolor reference uploaded in 1.613 s, but tutorial writing
+  timed out after 51.371 s (total 51.871 s), before image generation could begin.
+  This is a separate bottleneck from the image edit.
+- The follow-up requests concise six-step tutorials with bounded output and no
+  extra reasoning; the provider/server/client/quota deadlines are 95/110/130/150
+  seconds, respectively, with cancellation propagated. Existing account limits
+  are not expanded. Longer legacy tutorials still map into established phases.
+- Removed hardcoded watercolor flower/sky advice from general stage guidance.
+  Current steps, reference composition and value map drive all six stages,
+  including medium-specific fallback techniques. The home and manifest describe
+  the five currently selectable media without introducing pencil/pen features.
+  Removed the remaining global artificial-noise override so the approved palette
+  and handmade paper remain visible on the homepage.
+- After scratch cleanup, the deployed source was recovered from GitHub and its
+  exact tree fingerprint verified. The follow-up was rebuilt with 265 passing
+  tests, TypeScript, lint and config validation. A local TypeScript CommonJS
+  loader was used for the suite because the normal tsx runner was unavailable.
+  The fresh full live flow and real multi-width device tests still require
+  verification. Earlier notes above predate the production rollout and timing
+  evidence in this section.

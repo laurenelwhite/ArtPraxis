@@ -38,7 +38,7 @@ export const metadata: Metadata = {
     template: "%s · ArtPraxis",
   },
   description:
-    "Turn any reference into a personalized, stage-by-stage lesson for watercolor, acrylic, oil, pastel, charcoal, pencil, or pen.",
+    "Turn any reference into a personalized, stage-by-stage lesson for watercolor, acrylic, oil, pastel, or charcoal.",
   applicationName: "ArtPraxis",
   category: "education",
   keywords: [
@@ -49,7 +49,6 @@ export const metadata: Metadata = {
     "painting tutorial",
     "drawing lessons",
     "charcoal drawing",
-    "pencil drawing",
     "pastel lessons",
   ],
   openGraph: {
@@ -62,7 +61,7 @@ export const metadata: Metadata = {
   twitter: {
     card: "summary",
     title: "ArtPraxis — Personalized art lessons from any reference",
-    description: "Practical lessons for watercolor, acrylic, oil, pastel, charcoal, pencil, and pen.",
+    description: "Practical lessons for watercolor, acrylic, oil, pastel, and charcoal.",
   },
   manifest: "/manifest.webmanifest",
   icons: {
