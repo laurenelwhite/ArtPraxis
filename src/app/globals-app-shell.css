@@ -900,3 +900,7 @@
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
+
+/* Only horizontal overflow belongs to the scrollable lesson section tab strip. */
+.lesson-shell .project-tabs.lesson-shell-tabs { overflow-y:hidden !important; }
+.lesson-shell .project-tabs.lesson-shell-tabs .project-tab:focus-visible { outline-offset:-3px; }

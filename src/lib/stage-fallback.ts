@@ -1,6 +1,7 @@
 "use client";
 
 import type { StageId } from "@/lib/progression";
+import { applyDilutedPigment, deepenPigment } from "@/lib/stage-tones";
 import { authorizedFetch } from "@/lib/authorized-fetch";
 
 // ============================================================================
@@ -221,58 +222,6 @@ function lightValueStudyMap(d: Uint8ClampedArray, w: number, h: number): void {
   }
 }
 
-/**
- * Overlay pale transparent color groups from the master onto a sketch/value
- * foundation, retaining dark-enough construction lines and white paper.
- */
-function paleWashOverFoundation(
-  foundation: Uint8ClampedArray,
-  master: Uint8ClampedArray,
-  washStrength: number,
-): void {
-  for (let i = 0; i < foundation.length; i += 4) {
-    const fr = foundation[i];
-    const fg = foundation[i + 1];
-    const fb = foundation[i + 2];
-    const line = lum(fr, fg, fb);
-
-    // Preserve graphite-ish dark lines from the foundation.
-    if (line < 210) {
-      foundation[i] = fr;
-      foundation[i + 1] = fg;
-      foundation[i + 2] = fb;
-      continue;
-    }
-
-    const mr = master[i];
-    const mg = master[i + 1];
-    const mb = master[i + 2];
-    // Dilute master color toward white (transparent wash).
-    const washR = mr + (255 - mr) * (1 - washStrength);
-    const washG = mg + (255 - mg) * (1 - washStrength);
-    const washB = mb + (255 - mb) * (1 - washStrength);
-
-    // Only tint paper-ish pixels; leave pure whites mostly alone.
-    const paper = line > 245 ? 0.35 : 1;
-    const t = washStrength * paper;
-    foundation[i] = fr + (washR - fr) * t;
-    foundation[i + 1] = fg + (washG - fg) * t;
-    foundation[i + 2] = fb + (washB - fb) * t;
-  }
-}
-
-function blendTowardMaster(
-  foundation: Uint8ClampedArray,
-  master: Uint8ClampedArray,
-  amount: number,
-): void {
-  for (let i = 0; i < foundation.length; i += 4) {
-    for (let c = 0; c < 3; c++) {
-      foundation[i + c] = foundation[i + c] + (master[i + c] - foundation[i + c]) * amount;
-    }
-  }
-}
-
 async function imageDataFromUrl(src: string): Promise<{
   data: ImageData;
   canvas: HTMLCanvasElement;
@@ -330,6 +279,18 @@ export async function buildStageFallback(
 
   const fd = foundation.data;
   const md = new Uint8ClampedArray(d); // master pixels snapshot
+  // Suppress small texture during the broad early passes, retaining the exact
+  // composition and pigment families of the finished study.
+  let broadMaster = md;
+  if (stageId === "first-wash" || stageId === "second-wash") {
+    const scale = Math.min(1, 360 / Math.max(w, h));
+    const small = makeContext(Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)));
+    small.ctx.drawImage(canvas, 0, 0, small.canvas.width, small.canvas.height);
+    const broad = makeContext(w, h);
+    broad.ctx.imageSmoothingQuality = "high";
+    broad.ctx.drawImage(small.canvas, 0, 0, w, h);
+    broadMaster = broad.ctx.getImageData(0, 0, w, h).data;
+  }
 
   switch (stageId) {
     case "value-study": {
@@ -359,13 +320,12 @@ export async function buildStageFallback(
       if (!precedingDataUrl) {
         pencilLines(fd, w, h);
       }
-      paleWashOverFoundation(fd, md, 0.28);
+      applyDilutedPigment(fd, broadMaster, 0.48);
       break;
     }
     case "second-wash": {
       if (precedingDataUrl) {
-        paleWashOverFoundation(fd, md, 0.22);
-        blendTowardMaster(fd, md, 0.22);
+        deepenPigment(fd, broadMaster, 0.46);
       } else {
         desaturateLighten(fd, 0.65, 0.25);
       }
@@ -373,7 +333,7 @@ export async function buildStageFallback(
     }
     case "refinement": {
       if (precedingDataUrl) {
-        blendTowardMaster(fd, md, 0.45);
+        deepenPigment(fd, md, 0.62);
       } else {
         desaturateLighten(fd, 0.88, 0.08);
       }

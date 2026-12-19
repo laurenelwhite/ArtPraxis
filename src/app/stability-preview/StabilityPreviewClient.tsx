@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { LessonShell } from "@/components/shell/LessonShell";
 import { StudyMode } from "@/components/progression/StudyMode";
 import { ProjectOverview } from "@/components/project/ProjectOverview";
@@ -144,6 +144,8 @@ const summary: LessonSummary = {
 
 /** Auth-free layout harness for stability screenshots (dev only). */
 export default function StabilityPreviewClient() {
+  const readyRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { readyRef.current?.setAttribute("data-qa-ready", "true"); }, []);
   const tutorial = useMemo(() => fixtureTutorial(), []);
   const stages = useMemo(
     () => buildProgression(tutorial, REFERENCE_IMAGE, "watercolor", DEMO_TARGETS),
@@ -154,7 +156,7 @@ export default function StabilityPreviewClient() {
   const [status, setStatus] = useState(summary.projectStatus);
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" ref={readyRef}>
       <header className="app-header" aria-label="Preview header">
         <div className="app-header-brand">
           <span className="app-header-user">ArtPraxis stability preview</span>

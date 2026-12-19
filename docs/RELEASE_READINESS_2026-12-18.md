@@ -103,3 +103,34 @@ The browser remains the progression orchestrator and Storage uploader; heartbeat
   The fresh full live flow and real multi-width device tests still require
   verification. Earlier notes above predate the production rollout and timing
   evidence in this section.
+
+### Follow-up production result and progression quality
+
+- `build-2026-12-19-000` (UTC) became current at approximately 20:28 PST
+  December 18. The same 247,028-byte beginner watercolor reference succeeded:
+  shell 0.607 s, analysis image encode 0.366 s, reference upload 1.322 s
+  (concurrent), tutorial API 27.937 s, tutorial persist 0.195 s, reference attach
+  0.165 s, creator total 28.569 s. Previously this request timed out at 51.371 s.
+- Master image request 15.429 s (provider edit 10.260 s, validation 3.277 s,
+  reference fetch 0.533 s, normalization 0.258 s, encode 0.365 s); upload
+  1.564 s, persistence 0.416 s; complete master pipeline 17.722 s, validation
+  passed, zero retries. Five derived stage targets completed in 11.299 s after
+  the master persisted; all six stage images loaded after refreshing the page.
+  Approximately 60.5 s from creator start to complete saved targets, using the
+  app's telemetry timestamps. This is one fresh success, not a percentile.
+- Live keyboard tab navigation, visible focus, desktop width (1363 CSS px),
+  the new branded homepage, logo-home navigation and saved reference/final
+  were observed. No claim of formal WCAG conformance or physical-device testing.
+- On visual inspection, first wash was too gray: the old implementation
+  refused color on foundation values below 210 and effectively applied a
+  squared dilution. Replaced with a testable pigment coverage transform
+  using broad master color, restrained construction tone, reserved highlights,
+  and progressive deepening. It remains a deterministic teaching preview,
+  not a hand-painted plate. Existing saved art is preserved; this correction
+  affects newly derived demonstrations. Fixes the one-pixel vertical tab-strip
+  scrollbar without removing focus outlines or horizontal touch scrolling.
+- GitHub Actions run 50443352177: full code job passed; responsive job hit a
+  keyboard hydration race and Firebase job failed because current CLI requires
+  Java 25. New dev-only hydration marker and Java 25 runner configuration
+  address the test setup failures; rerun required. Production Firebase
+  rules were never weakened.

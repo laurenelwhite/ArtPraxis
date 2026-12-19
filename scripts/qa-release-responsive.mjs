@@ -9,11 +9,12 @@ try {
     let errors = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(base+"/stability-preview",{waitUntil:"domcontentloaded",timeout:90000});
+    await page.locator("[data-qa-ready=true]").waitFor({timeout:45000});
     await page.getByRole("tab",{name:"Overview",exact:true}).waitFor({timeout:45000});
     await page.getByRole("tab",{name:"Overview",exact:true}).focus();
     await page.keyboard.press("ArrowRight");
     await page.getByRole("tab",{name:"Lesson",exact:true}).waitFor();
-    await page.waitForFunction(()=>document.querySelector('[data-lesson-tab="lesson"]')?.getAttribute('aria-selected')==="true");
+    await page.getByRole("tab",{name:"Lesson",exact:true,selected:true}).waitFor({timeout:10000});
     const result = await page.evaluate(()=>({
       width:document.documentElement.clientWidth,
       scrollWidth:document.documentElement.scrollWidth,
