@@ -14,9 +14,11 @@ staging-only. It must not be used as the production configuration.
 3. Keep the approved private-beta limits unless the owner explicitly changes
    them: two lessons per user per day, three generated images per user per day,
    and one concurrent generation per user.
-4. Keep the approved model allowlist aligned with the OpenAI project:
-   `gpt-5-mini`, `gpt-4o-mini`, and `gpt-image-1.5`. Dated model snapshots remain
-   blocked. Per-stage AI refinement remains disabled for V1.
+4. Review the migrated model allowlist in the OpenAI project before rollout:
+   `gpt-6.1-terra`, `gpt-6-luna`, and `gpt-image-2.6-flare` replace the retired
+   tutorial/image models and soon-to-retire validator. Dated model snapshots remain
+   blocked. Per-stage AI refinement remains disabled for V1. Confirm account
+   availability and cost in staging; the approved hard budget is unchanged.
 5. Confirm the OpenAI project hard limit and alerts are still active before the
    first rollout. The approved hard limit is $25 per month.
 6. Run `npm run validate:production -- apphosting.production.example.yaml`.

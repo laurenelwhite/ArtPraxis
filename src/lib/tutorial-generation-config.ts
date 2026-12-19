@@ -1,9 +1,10 @@
+import { resolveGenerationModel } from "./generation-models";
+
 export type TutorialImageDetail = "high" | "auto" | "low";
 
 /** Decoded reference size accepted by lesson creation. Matches the client picker. */
 export const MAX_TUTORIAL_UPLOAD_BYTES = 10 * 1024 * 1024;
 
-const DEFAULT_TUTORIAL_MODEL = "gpt-5-mini";
 const DEFAULT_IMAGE_DETAIL: TutorialImageDetail = "high";
 
 export function parseTutorialImageDetail(
@@ -22,10 +23,7 @@ export function resolveTutorialModel(env?: {
 }): string {
   const source = env ?? process.env;
   const tutorial = source.OPENAI_TUTORIAL_MODEL?.trim();
-  if (tutorial) return tutorial;
-  const shared = source.OPENAI_MODEL?.trim();
-  if (shared) return shared;
-  return DEFAULT_TUTORIAL_MODEL;
+  return resolveGenerationModel("tutorial", tutorial || source.OPENAI_MODEL);
 }
 
 export function approximateIncomingImageBytes(imageDataUrl: string): {

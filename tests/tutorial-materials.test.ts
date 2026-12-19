@@ -238,3 +238,18 @@ describe("older saved tutorials + stage-generation schema", () => {
     assert.match(parsed.substitution, /comparable/i);
   });
 });
+
+import { buildProgression } from "../src/lib/progression";
+it("maps each learner step to its six stages using medium-appropriate reference data", () => {
+  const raw = baseTutorial([completeMaterial]);
+  raw.steps = raw.steps.map((step, i) => ({ ...step, instruction: `Unique charcoal instruction ${i + 1}`, technique: "Lift charcoal selectively" }));
+  const tutorial = normalizeTutorial(raw);
+  const stages = buildProgression(tutorial, "https://example.invalid/reference.webp", "charcoal");
+  assert.equal(stages.length, 6);
+  for (let i = 0; i < 6; i++) assert.match(stages[i].explanation, new RegExp(`Unique charcoal instruction ${i + 1}`));
+  assert.match(stages[1].goals.join(" "), /Highlights on rim/);
+  assert.doesNotMatch(stages[1].explanation + stages[1].goals.join(" "), /flowers|sky|watercolor/i);
+  assert.match(stages[2].explanation, /charcoal/i);
+  assert.equal(stages[5].title, "Finished drawing");
+  assert.match(buildProgression(tutorial, "", "oil")[2].explanation, /underpainting/i);
+});

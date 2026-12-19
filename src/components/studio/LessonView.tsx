@@ -22,9 +22,7 @@ import {
   orchestrateProgression,
   pickSizeForRatio,
   ratioForImageUrl,
-  releaseProgressionLease,
   type ImageSize,
-  PROGRESSION_LEASE_MS,
   regenerateAllTargets,
   regenerateMasterCandidate,
   retryStageTarget,
@@ -82,6 +80,7 @@ export function LessonView({ id }: { id: string }) {
   const [masterReviewReasons, setMasterReviewReasons] = useState<string[]>([]);
   const [masterReadyToAccept, setMasterReadyToAccept] = useState(false);
   const [retryingStage, setRetryingStage] = useState<StageId | null>(null);
+  const [stageRetryError, setStageRetryError] = useState<string | null>(null);
   const [regenerating, setRegenerating] = useState(false);
   const [regenerationState, setRegenerationState] =
     useState<FinalPaintingRegenerationState>("idle");
@@ -100,8 +99,6 @@ export function LessonView({ id }: { id: string }) {
   const [generationError, setGenerationError] = useState<string | null>(null);
   /** Project-scoped in-flight key — never a permanent boolean across projects. */
   const startedProjectRef = useRef<string | null>(null);
-  const leaseRetryRef = useRef(0);
-  const leaseRetryStartedAtRef = useRef<number | null>(null);
   const previewUrlRef = useRef<string | null>(null);
   const masterUrlRef = useRef<string | null>(null);
   const studioMountedAtRef = useRef(Date.now());
@@ -143,8 +140,8 @@ export function LessonView({ id }: { id: string }) {
   // Reset per-project guards when navigating between lessons.
   useEffect(() => {
     startedProjectRef.current = null;
-    leaseRetryRef.current = 0;
-    leaseRetryStartedAtRef.current = null;
+    setState(undefined);
+    setError("");
     masterUrlRef.current = null;
     studioMountedAtRef.current = Date.now();
     hydrateStartedAtRef.current = null;
@@ -168,28 +165,13 @@ export function LessonView({ id }: { id: string }) {
     revokePreview();
     return () => {
       clearLessonBrand();
+      revokePreview();
     };
     // Both callbacks are stable under LessonBrandProvider. The provider's
     // missing-context fallback allocates a new clearTheme on every render;
     // depending on it would reset this lesson on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
-
-  // Release an in-flight lease on full document unload only. Do not release on
-  // React unmount — Strict Mode remounts would drop a live lease and force a
-  // soft retry (or briefly block a peer with the same CLIENT_ID race).
-  useEffect(() => {
-    if (!user) return;
-    const projectId = id;
-    const uid = user.uid;
-    const release = () => {
-      void releaseProgressionLease(uid, projectId);
-    };
-    window.addEventListener("pagehide", release);
-    return () => {
-      window.removeEventListener("pagehide", release);
-    };
-  }, [user, id]);
 
   useEffect(() => {
     if (authLoading || !user) return;
@@ -286,6 +268,9 @@ export function LessonView({ id }: { id: string }) {
         masterUrlRef.current = null;
         setMasterImageUrl(null);
       }
+    }, () => {
+      setProgressionHydrated(true);
+      setGenerationError("Could not load your saved study. Check your connection and retry.");
     });
     return () => {
       unsubscribe();
@@ -346,7 +331,7 @@ export function LessonView({ id }: { id: string }) {
         size,
         onMasterCandidate,
         inMemoryMasterUrl: null,
-        forceRegenerate: staleGenerating || (retryFailed && !validMaster),
+        forceRegenerate: retryFailed && !validMaster,
       });
 
       console.warn(JSON.stringify({
@@ -373,35 +358,9 @@ export function LessonView({ id }: { id: string }) {
       // can resume if the accept fire-and-forget is interrupted (refresh, etc.).
       startedProjectRef.current = null;
       if (outcome === "skipped_lease") {
-        // Soft retry across the full lease window — a reload/unmount can orphan a
-        // lease for up to PROGRESSION_LEASE_MS. Short retries hard-error too early.
-        if (leaseRetryStartedAtRef.current == null) {
-          leaseRetryStartedAtRef.current = Date.now();
-        }
-        const elapsed = Date.now() - leaseRetryStartedAtRef.current;
-        const budgetMs = PROGRESSION_LEASE_MS + 30_000;
-        if (elapsed < budgetMs) {
-          const attempt = (leaseRetryRef.current += 1);
-          window.setTimeout(() => {
-            if (startedProjectRef.current) return;
-            if (
-              hasValidGeneratedMaster({
-                masterStatus: masterStatus,
-                masterImageUrl: masterUrlRef.current || masterImageUrl,
-              })
-            ) {
-              return;
-            }
-            void startMasterGeneration(retryFailed);
-          }, Math.min(2_000 * attempt, 10_000));
-        } else {
-          setGenerationError(
-            "Another session is generating this lesson. Retry in a moment.",
-          );
-        }
-      } else if (outcome === "ran" || outcome === "skipped_complete") {
-        leaseRetryRef.current = 0;
-        leaseRetryStartedAtRef.current = null;
+        // A live peer may be saving a master. Do not spin the trigger effect
+        // or start another paid call; a saved result clears this notice.
+        setGenerationError("Another session is preparing your lesson. Keep this lesson open for the result, or retry shortly.");
       }
     } catch (e) {
       const message =
@@ -535,13 +494,8 @@ export function LessonView({ id }: { id: string }) {
         }),
       );
     } catch (e) {
-      setGenerationError(
-        e instanceof Error ? e.message : "Couldn’t regenerate the lesson.",
-      );
       setRegenerationState("error");
-      setRegenerationError(
-        "We couldn’t prepare another interpretation. Your current painting and lesson are unchanged.",
-      );
+      setRegenerationError(e instanceof Error ? e.message : "We couldn’t prepare another interpretation. Your current painting and lesson are unchanged.");
     } finally {
       regenLockRef.current = false;
       // Subscription clears regenerating when regenerationState returns to idle.
@@ -693,7 +647,8 @@ export function LessonView({ id }: { id: string }) {
   }
 
   async function onRetryStage(stageId: StageId) {
-    if (!user || !state || !state.tutorial) return;
+    if (!user || !state || !state.tutorial || retryingStage) return;
+    setStageRetryError(null);
     setRetryingStage(stageId);
     try {
       const stages = await retryStageTarget({
@@ -705,16 +660,16 @@ export function LessonView({ id }: { id: string }) {
         stageId,
       });
       setProgression(stages);
-    } catch {
-      // The live subscription reflects whatever state was persisted.
+    } catch (error) {
+      setStageRetryError(error instanceof Error ? error.message : "Could not retry the stage. Please try again.");
     } finally {
       setRetryingStage(null);
     }
   }
 
   function onRetryGeneration() {
+    if (masterRequestInFlight || startedProjectRef.current) return;
     setGenerationError(null);
-    startedProjectRef.current = null;
     void startMasterGeneration(true);
   }
 
@@ -971,6 +926,11 @@ export function LessonView({ id }: { id: string }) {
                     {masterRequestInFlight ? "Retrying finished study…" : "Retry finished study"}
                   </button>
                 </div>
+              ) : !finalPaintingUrl ? (
+                <div className="studio-ref-empty" role="status">
+                  <ArtPraxisLoadingMark label="Preparing your finished study…" />
+                  <p>Your lesson plan is available while the image is prepared.</p>
+                </div>
               ) : undefined}
               onBeginStudy={() => {
                 setLessonEntryMode("study");
@@ -986,6 +946,7 @@ export function LessonView({ id }: { id: string }) {
             hidden={tab !== "lesson"}
             className="project-panel"
           >
+            {stageRetryError ? <p className="status error" role="alert">{stageRetryError}</p> : null}
             {tutorial ? (
               <LessonExperience
                 tutorial={tutorial}

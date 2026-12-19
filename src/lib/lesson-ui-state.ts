@@ -115,6 +115,7 @@ export function stagesNeedGeneration(stages: StageImageRecord[]): boolean {
   return STAGE_ORDER.some((id) => {
     const stage = stages.find((s) => s.stageId === id);
     if (!stage) return true;
+    if (stage.generationStatus === "failed") return false; // explicit retry, never an automatic loop
     if (isProvisionalStageTarget(stage)) return true;
     if (!stage.targetImageUrl) return true;
     return (
@@ -177,7 +178,7 @@ export function countReadyStages(stages: StageImageRecord[]): number {
 export function findGeneratingStage(stages: StageImageRecord[]): StageId | null {
   for (const id of STAGE_ORDER) {
     const stage = stages.find((s) => s.stageId === id);
-    if (!stage) continue;
+    if (!stage || stage.generationStatus === "failed") continue;
     if (
       stage.generationStatus === "generating" ||
       stage.generationStatus === "pending" ||
@@ -250,7 +251,7 @@ export function resolveLessonUiState(input: {
     };
   }
 
-  if (generationError || (masterStatus === "failed" && !masterImageUrl && !displayableMaster)) {
+  if ((!validMaster && generationError) || (masterStatus === "failed" && !masterImageUrl && !displayableMaster)) {
     return {
       state: "error",
       headline: "Couldn’t create the finished study",

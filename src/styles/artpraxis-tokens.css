@@ -7,15 +7,15 @@
  */
 :root{
   /* Foundational color tokens */
-  --ap-color-paper-canvas:#f8f4ed;
-  --ap-color-paper-elevated:#fbf8f2;
-  --ap-color-paper-inset:#f2ece3;
+  --ap-color-paper-canvas:var(--artpraxis-warm-white);
+  --ap-color-paper-elevated:#F7F2EA;
+  --ap-color-paper-inset:var(--artpraxis-warm-white);
   --ap-color-paper-muted:#e9e0d4;
-  --ap-color-ink-primary:#1e1c19;
+  --ap-color-ink-primary:var(--artpraxis-indigo);
   --ap-color-ink-secondary:#4f5963;
-  --ap-color-ink-muted:#8a8278;
+  --ap-color-ink-muted:#645c52;
   --ap-color-ink-faint:rgba(42, 35, 27, 0.08);
-  --ap-color-ultramarine-primary:#415d8c;
+  --ap-color-ultramarine-primary:var(--artpraxis-indigo);
   --ap-color-ultramarine-hover:#223246;
   --ap-color-ultramarine-pressed:#192737;
   --ap-color-ultramarine-soft:#dde5f0;
@@ -23,16 +23,16 @@
   --ap-color-sienna:#a45e32;
   --ap-color-olive:#69735f;
   --ap-color-graphite:#1e1c19;
-  --ap-color-brass:#daa35a;
+  --ap-color-brass:var(--artpraxis-yellow-ochre);
   --ap-color-border-subtle:#ded7cc;
-  --ap-color-border-standard:#bdb4a7;
+  --ap-color-border-standard:#8E8374;
   --ap-color-border-strong:rgba(44, 62, 86, 0.22);
-  --ap-color-focus-ring:#415d8c;
-  --ap-color-selection:rgba(65, 93, 140, 0.14);
-  --ap-color-success:#69735f;
+  --ap-color-focus-ring:var(--artpraxis-indigo);
+  --ap-color-selection:rgba(44, 62, 86, 0.14);
+  --ap-color-success:#56634C;
   --ap-color-warning:#daa35a;
-  --ap-color-danger:#a24a3a;
-  --ap-color-informational:#415d8c;
+  --ap-color-danger:var(--artpraxis-red-earth);
+  --ap-color-informational:var(--artpraxis-indigo);
 
   /* Typography tokens */
   --ap-font-display:var(--font-fraunces), Fraunces, Georgia, "Times New Roman", serif;
@@ -88,10 +88,10 @@
   --ap-space-page-gutter-desktop:clamp(20px, 4.5vw, 72px);
 
   /* Shape tokens */
-  --ap-radius-small:6px;
-  --ap-radius-control:10px;
-  --ap-radius-card:14px;
-  --ap-radius-panel:14px;
+  --ap-radius-small:4px;
+  --ap-radius-control:5px;
+  --ap-radius-card:6px;
+  --ap-radius-panel:6px;
   --ap-radius-circular:999px;
 
   /* Border and elevation tokens */
@@ -160,7 +160,7 @@
   --ap-auth-panel-offset-top:min(12vh, 90px);
   --ap-auth-field-height:44px;
   --ap-auth-field-background:var(--ap-color-paper-elevated);
-  --ap-auth-field-border:var(--ap-color-border-subtle);
+  --ap-auth-field-border:var(--ap-color-border-standard);
   --ap-auth-field-border-hover:var(--ap-color-border-standard);
   --ap-auth-field-border-focus:var(--color-atelier-navy);
   --ap-auth-field-shadow-focus:0 0 0 3px var(--ap-color-focus-ring);
@@ -482,10 +482,10 @@
   --ap-mobile-panel-max-height:min(84dvh, 820px);
 
   /* Approved primitive aliases kept for compatibility */
-  --color-indigo:#2c3e56;
-  --color-red-earth:#a24a3a;
-  --color-warm-white:#f2ece3;
-  --color-atelier-navy:#2c3e56;
+  --color-indigo:var(--artpraxis-indigo);
+  --color-red-earth:var(--artpraxis-red-earth);
+  --color-warm-white:var(--artpraxis-warm-white);
+  --color-atelier-navy:var(--artpraxis-indigo);
   --color-atelier-navy-hover:#223246;
   --color-atelier-navy-active:#192737;
   --color-atelier-navy-soft:#e4e7ea;
@@ -523,7 +523,7 @@
   --text-primary:var(--ap-color-ink-primary);
   --text-secondary:var(--ap-color-ink-secondary);
   --text-muted:var(--ap-color-ink-muted);
-  --text-inverse:var(--ap-color-paper-elevated);
+  --text-inverse:var(--artpraxis-warm-white);
   --border-subtle:var(--ap-color-border-subtle);
   --border-strong:var(--ap-color-border-standard);
   --action-primary:var(--color-atelier-navy);
@@ -564,7 +564,6 @@
   --ap-color-ink:var(--color-bone-black);
   --ap-color-border:var(--border-subtle);
   --ap-color-muted:var(--color-warm-gray);
-  --ap-color-success:var(--status-complete);
 
   --bg:var(--background);
   --muted-text:var(--text-muted);

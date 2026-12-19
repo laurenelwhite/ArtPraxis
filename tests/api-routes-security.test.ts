@@ -79,7 +79,10 @@ beforeEach(() => {
     openai: () =>
       ({
         responses: {
-          parse: async () => {
+          parse: async (params: Record<string, unknown>) => {
+            assert.equal(params.model, "gpt-6.1-terra");
+            assert.deepEqual(params.reasoning, { effort: "none" });
+            assert.equal(params.max_output_tokens, 6500);
             openaiCalls += 1;
             return { output_parsed: tutorialOutput };
           },
@@ -583,8 +586,8 @@ describe("POST /api/generate-stage-images", () => {
         TOKEN_A,
       ),
     );
-    assert.equal(res.status, 200);
-    assert.equal((await res.json()).generated, false);
+    assert.equal(res.status, 503);
+    assert.equal((await res.json()).code, "ERR_IMAGE_SERVICE_UNAVAILABLE");
     assert.equal(openaiCalls, 0);
   });
 
@@ -603,8 +606,8 @@ describe("POST /api/generate-stage-images", () => {
         TOKEN_A,
       ),
     );
-    assert.equal(res.status, 200);
-    assert.equal((await res.json()).generated, false);
+    assert.equal(res.status, 503);
+    assert.equal((await res.json()).code, "ERR_IMAGE_SERVICE_UNAVAILABLE");
     assert.equal(openaiCalls, 0);
     assert.equal(quotaStore.state.get("user-a"), undefined);
   });
@@ -669,5 +672,100 @@ describe("GET /api/image-proxy", () => {
     assert.equal(res.headers.get("cache-control"), "private, no-store");
     assert.equal(res.headers.get("x-content-type-options"), "nosniff");
     assert.equal((await res.arrayBuffer()).byteLength, 4);
+  });
+});
+
+describe("master image generation with a simulated provider (no paid calls)", () => {
+  const reference = storageUrl("users/user-a/projects/p1/reference.jpg");
+  function request(signal?: AbortSignal) {
+    return new NextRequest("http://localhost/api/generate-stage-images", {
+      method: "POST",
+      headers: { authorization: `Bearer ${TOKEN_A}`, "content-type": "application/json" },
+      body: JSON.stringify({ medium: "watercolor", tutorial: validTutorial(), mode: "master", referenceImageUrl: reference, masterWebp: true }),
+      signal,
+    });
+  }
+
+  async function fakeProvider(edit: (signal: AbortSignal) => Promise<unknown>) {
+    const sharp = (await import("sharp")).default;
+    const png = await sharp({ create: { width: 32, height: 24, channels: 3, background: "#eeddbb" } }).png().toBuffer();
+    globalThis.fetch = (async () => new Response(new Uint8Array(png), { headers: { "content-type": "image/png" } })) as typeof fetch;
+    const client = {
+      withOptions() { return client; },
+      images: { edit: async (params: Record<string, unknown>, opts: { signal: AbortSignal }) => {
+        assert.equal(params.model, "gpt-image-2.6-flare");
+        assert.equal(params.input_fidelity, undefined);
+        openaiCalls++;
+        const result = await edit(opts.signal);
+        return result ?? { data: [{ b64_json: png.toString("base64") }] };
+      } },
+      chat: { completions: { create: async (params: Record<string, unknown>) => {
+        assert.equal(params.model, "gpt-6-luna");
+        assert.equal(params.reasoning_effort, "none");
+        return { choices: [{ message: { content: JSON.stringify({
+          verdict: "accept", severity: "pass", reasons: [],
+          checks: { crop: "pass", aspectRatio: "pass", subjectCount: "pass", subjectPlacement: "pass", perspective: "pass", horizon: "pass", embeddedText: "pass" },
+          horizonApplicability: "not_applicable",
+        }) } }] };
+      } } },
+    };
+    setSecurityDepsForTesting({
+      verifyIdToken: async () => ({ uid: "user-a" }),
+      quotaStore,
+      openai: () => client as unknown as OpenAI,
+    });
+    process.env.ENABLE_STAGE_IMAGE_GEN = "true";
+  }
+  afterEach(() => { process.env.ENABLE_STAGE_IMAGE_GEN = "false"; });
+
+  it("returns an encoded WebP, measured component timings and releases quota", async () => {
+    await fakeProvider(async () => { await new Promise(resolve => setTimeout(resolve, 35)); });
+    const res = await routes.stages.POST(request());
+    const json = await res.json();
+    assert.equal(res.status, 200);
+    assert.equal(json.generated, true);
+    assert.equal(json.masterValidated, true);
+    assert.equal(json.imageModel, "gpt-image-2.6-flare");
+    assert.match(json.master.dataUrl, /^data:image\/webp;base64,/);
+    assert.ok(json.timing.editMs >= 30);
+    assert.ok(json.timing.totalMs >= json.timing.editMs);
+    assert.equal(json.timing.attempts, 1);
+    assert.equal(openaiCalls, 1);
+    assert.deepEqual(quotaStore.state.get("user-a")?.inflight, {});
+    console.info("mock master timing (ms)", json.timing);
+  });
+
+  it("distinguishes provider rate limiting from the studio quota without immediate repeat edits", async () => {
+    await fakeProvider(async () => { throw Object.assign(new Error("provider limited"), { status: 429 }); });
+    const res = await routes.stages.POST(request());
+    assert.equal(res.status, 429);
+    assert.equal((await res.json()).code, "ERR_IMAGE_SERVICE_LIMIT");
+    assert.equal(openaiCalls, 1);
+    assert.deepEqual(quotaStore.state.get("user-a")?.inflight, {});
+  });
+
+  it("reports rejected provider configuration safely without exposing raw provider details", async () => {
+    await fakeProvider(async () => { throw Object.assign(new Error("secret-provider-message"), { status: 401 }); });
+    const res = await routes.stages.POST(request());
+    const body = await res.json();
+    assert.equal(res.status, 503);
+    assert.equal(body.code, "ERR_IMAGE_SERVICE_UNAVAILABLE");
+    assert.equal(body.retryable, false);
+    assert.doesNotMatch(JSON.stringify(body), /secret-provider-message/);
+    assert.equal(openaiCalls, 1);
+    assert.deepEqual(quotaStore.state.get("user-a")?.inflight, {});
+  });
+
+  it("propagates browser cancellation, returns a timeout, and frees quota", async () => {
+    const abort = new AbortController();
+    await fakeProvider(signal => new Promise((_, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      setTimeout(() => abort.abort(), 20);
+    }));
+    const res = await routes.stages.POST(request(abort.signal));
+    assert.equal(res.status, 504);
+    assert.equal((await res.json()).code, "ERR_MASTER_TIMEOUT");
+    assert.equal(openaiCalls, 1);
+    assert.deepEqual(quotaStore.state.get("user-a")?.inflight, {});
   });
 });

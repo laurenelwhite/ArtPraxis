@@ -94,6 +94,7 @@ describe("tutorial generation config", () => {
       "gpt-tutorial",
     );
     assert.equal(resolveTutorialModel({ OPENAI_MODEL: "gpt-shared" }), "gpt-shared");
-    assert.equal(resolveTutorialModel({}), "gpt-5-mini");
+    assert.equal(resolveTutorialModel({}), "gpt-6.1-terra");
+    assert.equal(resolveTutorialModel({ OPENAI_MODEL: "gpt-5-mini" }), "gpt-6.1-terra");
   });
 });

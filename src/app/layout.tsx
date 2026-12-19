@@ -1,9 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import { Fraunces, Source_Sans_3 } from "next/font/google";
+import "../../docs/brand/artpraxis-design-tokens.css";
 import "../styles/artpraxis-tokens.css";
 import "./globals.css";
 import "./globals-app-shell.css";
-import { AuthProvider } from "@/providers/AuthProvider";
 
 const fraunces = Fraunces({
   subsets: ["latin"],
@@ -38,7 +38,7 @@ export const metadata: Metadata = {
     template: "%s · ArtPraxis",
   },
   description:
-    "Turn any reference into a personalized, stage-by-stage lesson for watercolor, acrylic, oil, pastel, charcoal, pencil, or pen.",
+    "Turn any reference into a personalized, stage-by-stage lesson for watercolor, acrylic, oil, pastel, or charcoal.",
   applicationName: "ArtPraxis",
   category: "education",
   keywords: [
@@ -49,7 +49,6 @@ export const metadata: Metadata = {
     "painting tutorial",
     "drawing lessons",
     "charcoal drawing",
-    "pencil drawing",
     "pastel lessons",
   ],
   openGraph: {
@@ -62,12 +61,12 @@ export const metadata: Metadata = {
   twitter: {
     card: "summary",
     title: "ArtPraxis — Personalized art lessons from any reference",
-    description: "Practical lessons for watercolor, acrylic, oil, pastel, charcoal, pencil, and pen.",
+    description: "Practical lessons for watercolor, acrylic, oil, pastel, and charcoal.",
   },
   manifest: "/manifest.webmanifest",
   icons: {
-    icon: [{ url: "/brand/artpraxis-mark.svg", type: "image/svg+xml" }],
-    apple: [{ url: "/brand/artpraxis-mark.svg", type: "image/svg+xml" }],
+    icon: [{ url: "/brand/artpraxis-pigment-icon-32.png", type: "image/png", sizes: "32x32" }],
+    apple: [{ url: "/brand/artpraxis-pigment-icon-192.png", type: "image/png", sizes: "192x192" }],
   },
 };
 
@@ -82,7 +81,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className={`${fraunces.variable} ${sourceSans.variable}`}>
       <body>
-        <AuthProvider>{children}</AuthProvider>
+        {children}
       </body>
     </html>
   );

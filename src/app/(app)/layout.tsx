@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { AppShell } from "@/components/shell";
+import { AuthProvider } from "@/providers/AuthProvider";
 
 export const metadata: Metadata = {
   robots: {
@@ -10,5 +11,5 @@ export const metadata: Metadata = {
 };
 
 export default function StudioGroupLayout({ children }: { children: React.ReactNode }) {
-  return <AppShell>{children}</AppShell>;
+  return <AuthProvider><AppShell>{children}</AppShell></AuthProvider>;
 }

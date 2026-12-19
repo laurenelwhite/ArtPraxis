@@ -388,7 +388,7 @@ function paintLike(
     completedWorkNoun: "painting",
     preparationHeading: "Preparing your atelier",
     preparationDescription: (level) =>
-      `We're studying your reference and building an ${level} ${overrides.mediumLabel.toLowerCase()} lesson — stage by stage from observation to finish.`,
+      `We're studying your reference and building ${level === "beginner" ? "a" : "an"} ${level} ${overrides.mediumLabel.toLowerCase()} lesson — stage by stage from observation to finish.`,
     primaryPracticeCta: "Start Painting",
     secondaryPracticeCta: "Begin Study",
     completionHeading: "Painting complete",
@@ -440,7 +440,7 @@ function drawingLike(
     completedWorkNoun: "drawing",
     preparationHeading: "Preparing your atelier",
     preparationDescription: (level) =>
-      `We're studying your reference and building an ${level} ${overrides.mediumLabel.toLowerCase()} lesson focused on line, value, and controlled accents.`,
+      `We're studying your reference and building ${level === "beginner" ? "a" : "an"} ${level} ${overrides.mediumLabel.toLowerCase()} lesson focused on line, value, and controlled accents.`,
     secondaryPracticeCta: "Begin Study",
     completionHeading: "Drawing complete",
     completionBody: (level) =>
@@ -565,7 +565,7 @@ const MEDIUM_LANGUAGE: Record<Medium, MediumLanguage> = {
     },
     tipsByLevel: DRAWING_TIPS,
     preparationDescription: (level) =>
-      `We're studying your reference and building an ${level} charcoal lesson focused on mass, edge, and light path.`,
+      `We're studying your reference and building ${level === "beginner" ? "a" : "an"} ${level} charcoal lesson focused on mass, edge, and light path.`,
   }),
   pencil: drawingLike({
     mediumLabel: MEDIUM_LABEL.pencil,
@@ -584,7 +584,7 @@ const MEDIUM_LANGUAGE: Record<Medium, MediumLanguage> = {
     },
     tipsByLevel: DRAWING_TIPS,
     preparationDescription: (level) =>
-      `We're studying your reference and building an ${level} pencil lesson focused on contour, hatching, and value.`,
+      `We're studying your reference and building ${level === "beginner" ? "a" : "an"} ${level} pencil lesson focused on contour, hatching, and value.`,
   }),
   pen: drawingLike({
     mediumLabel: "Pen",
@@ -604,7 +604,7 @@ const MEDIUM_LANGUAGE: Record<Medium, MediumLanguage> = {
     },
     tipsByLevel: PEN_TIPS,
     preparationDescription: (level) =>
-      `We're studying your reference and building an ${level} pen lesson focused on line, value, and controlled color accents.`,
+      `We're studying your reference and building ${level === "beginner" ? "a" : "an"} ${level} pen lesson focused on line, value, and controlled color accents.`,
   }),
 };
 

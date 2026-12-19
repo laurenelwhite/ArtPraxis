@@ -1,8 +1,10 @@
 "use client";
 
 import { doc, getDoc, onSnapshot, runTransaction, serverTimestamp, setDoc } from "firebase/firestore";
-import { getDownloadURL, ref, uploadBytes, uploadBytesResumable } from "firebase/storage";
+import { getDownloadURL, ref, uploadBytesResumable } from "firebase/storage";
 import { auth, db, storage } from "@/lib/firebase";
+import { DEFAULT_IMAGE_MODEL } from "@/lib/generation-models";
+import { GENERATION_BUDGETS, withTimeout } from "@/lib/generation-budgets";
 import { authorizedFetch } from "@/lib/authorized-fetch";
 import {
   ERR_IMAGE_SAFETY_REVIEW,
@@ -34,6 +36,7 @@ import {
   isRegenerationBusy,
   normalizeRegenerationPhase,
   normalizeRegenerationState,
+  recoverAbandonedRegeneration,
   type FinalPaintingRegenerationState,
   type RegenerationChecklistPhase,
 } from "@/lib/final-painting-regeneration";
@@ -76,9 +79,9 @@ import {
 
 export type ImageSize = "1024x1024" | "1024x1536" | "1536x1024";
 
-const IMAGE_MODEL = "gpt-image-1.5";
+const IMAGE_MODEL = DEFAULT_IMAGE_MODEL;
 /** How long another client must wait before taking over an abandoned lease. */
-export const PROGRESSION_LEASE_MS = 120_000;
+export const PROGRESSION_LEASE_MS = GENERATION_BUDGETS.leaseMs;
 const LEASE_MS = PROGRESSION_LEASE_MS;
 
 // One id per browser tab/session — identifies the lease owner.
@@ -230,6 +233,11 @@ function toDoc(data: Record<string, unknown>): ProgressionDoc {
   ) {
     masterStatus = "ready";
   }
+  const lease = (data.lease as Lease | null) ?? null;
+  const regenerationStartedAt = typeof data.regenerationStartedAt === "number" ? data.regenerationStartedAt : null;
+  const rawRegen = normalizeRegenerationState(data.regenerationState);
+  const regenerationState = recoverAbandonedRegeneration(rawRegen, lease, regenerationStartedAt);
+  const abandoned = rawRegen !== regenerationState;
   return {
     version: (data.version as number) ?? 1,
     size: (data.size as ImageSize) ?? "1024x1024",
@@ -241,13 +249,12 @@ function toDoc(data: Record<string, unknown>): ProgressionDoc {
     masterReviewReasons: Array.isArray(data.masterReviewReasons)
       ? (data.masterReviewReasons as string[])
       : userFacingReasons((data.masterValidation as CompositionValidation | null) ?? null),
-    lease: (data.lease as Lease | null) ?? null,
+    lease,
     stages,
-    regenerationState: normalizeRegenerationState(data.regenerationState),
-    regenerationStartedAt:
-      typeof data.regenerationStartedAt === "number" ? data.regenerationStartedAt : null,
-    regenerationError: (data.regenerationError as string | null) ?? null,
-    regenerationPhase: normalizeRegenerationPhase(data.regenerationPhase),
+    regenerationState,
+    regenerationStartedAt,
+    regenerationError: abandoned ? "The previous preparation was interrupted. Your existing lesson is safe; try again." : (data.regenerationError as string | null) ?? null,
+    regenerationPhase: abandoned ? null : normalizeRegenerationPhase(data.regenerationPhase),
     candidateFinalPaintingUrl: (data.candidateFinalPaintingUrl as string | null) ?? null,
   };
 }
@@ -267,14 +274,24 @@ export function subscribeProgression(
   uid: string,
   projectId: string,
   cb: (doc: ProgressionDoc | null) => void,
+  onError?: (error: unknown) => void,
 ): () => void {
+  let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+  let active = true;
   const emit = (raw: Record<string, unknown> | null) => {
+    if (!active) return;
+    if (expiryTimer !== undefined) clearTimeout(expiryTimer);
     if (!raw) {
       cb(null);
       return;
     }
     try {
-      cb(toDoc(raw));
+      const parsed = toDoc(raw);
+      cb(parsed);
+      if (isRegenerationBusy(parsed.regenerationState)) {
+        const expiresAt = parsed.lease?.expiresAt ?? ((parsed.regenerationStartedAt ?? Date.now()) + 120_000);
+        expiryTimer = setTimeout(() => emit(raw), Math.max(1, expiresAt - Date.now() + 100));
+      }
     } catch (error) {
       console.error(
         "[progression] subscribeProgression toDoc failed",
@@ -303,7 +320,7 @@ export function subscribeProgression(
     }
   };
 
-  return onSnapshot(
+  const unsubscribe = onSnapshot(
     progressionRef(uid, projectId),
     (snap) => {
       if (!snap.exists()) {
@@ -324,13 +341,12 @@ export function subscribeProgression(
       // lesson stuck in creating/masterGenerating with progressionHydrated=false.
       void getProgressionDoc(uid, projectId)
         .then((doc) => {
-          if (doc) cb(doc);
+          cb(doc);
         })
-        .catch(() => {
-          /* keep prior UI state */
-        });
+        .catch(() => { if (active) onError?.(err); });
     },
   );
+  return () => { active = false; if (expiryTimer !== undefined) clearTimeout(expiryTimer); unsubscribe(); };
 }
 
 /** Create the progression doc if it does not yet exist. */
@@ -367,8 +383,13 @@ export async function ensureProgression(
     stages: initialStages(tutorial, medium, referenceImageUrl),
     ...idleRegenerationFields(),
   };
-  await setDoc(progressionRef(uid, projectId), { ...created, updatedAt: serverTimestamp() });
-  return created;
+  return runTransaction(db, async (tx) => {
+    const r = progressionRef(uid, projectId);
+    const current = await tx.get(r);
+    if (current.exists()) return toDoc(current.data() as Record<string, unknown>);
+    tx.set(r, { ...created, updatedAt: serverTimestamp() });
+    return created;
+  });
 }
 
 /** Convert a data URL to a Blob without fetch() — large data URLs can fail fetch in browsers. */
@@ -650,7 +671,7 @@ async function uploadStageBlobWithAuthRefresh(params: {
       }),
     );
 
-    await user.getIdToken(true);
+    await withTimeout(user.getIdToken(true), GENERATION_BUDGETS.authMs, "Sign-in verification took too long.");
 
     try {
       return await performUpload();
@@ -687,7 +708,7 @@ async function uploadDataUrl(
   dataUrl: string,
   reusedBlob?: Blob,
 ): Promise<string> {
-  await auth.authStateReady();
+  await withTimeout(auth.authStateReady(), GENERATION_BUDGETS.authMs, "Sign-in verification took too long.");
   const currentUser = auth.currentUser;
   if (!currentUser) {
     throwStageUploadPreflightError(
@@ -728,7 +749,7 @@ async function uploadDataUrl(
   let normalized: Pick<NormalizedStageImage, "blob" | "originalBytes" | "quality">;
   try {
     normalized = sourceBlob.type === STAGE_UPLOAD_CONTENT_TYPE &&
-      sourceBlob.size > 0 && sourceBlob.size < STAGE_UPLOAD_MAX_BYTES && name === "master"
+      sourceBlob.size > 0 && sourceBlob.size < STAGE_UPLOAD_MAX_BYTES && (name === "master" || name === "master-candidate")
       ? { blob: sourceBlob, originalBytes: sourceBlob.size, quality: 0.9 }
       : await normalizeStageImageForUpload(sourceBlob);
   } catch (error) {
@@ -831,28 +852,13 @@ async function uploadDataUrl(
   );
 
   const performUpload = async () => {
-    if (name !== "master") {
-      await uploadBytes(object, uploadBlob, { contentType: STAGE_UPLOAD_CONTENT_TYPE });
-      return getDownloadURL(object);
-    }
-
     const task = uploadBytesResumable(object, uploadBlob, { contentType: STAGE_UPLOAD_CONTENT_TYPE });
-    let timer: number | undefined;
-    try {
-      const timeout = new Promise<never>((_, reject) => {
-        timer = window.setTimeout(() => {
-          reject(new Error("Saving the finished study took too long."));
-          task.cancel();
-        }, 30_000);
-      });
-      const saved = (async () => {
-        await task;
-        return getDownloadURL(object);
-      })();
-      return await Promise.race([saved, timeout]);
-    } finally {
-      window.clearTimeout(timer);
-    }
+    return withTimeout(
+      (async () => { await task; return getDownloadURL(object); })(),
+      GENERATION_BUDGETS.uploadMs,
+      "Saving the study took too long. Please check your connection and retry.",
+      () => { task.cancel(); },
+    );
   };
 
   try {
@@ -909,47 +915,59 @@ async function persist(
   patch: Record<string, unknown>,
   withLease: boolean,
 ): Promise<void> {
-  const body = withLease
-    ? { ...patch, lease: { owner: CLIENT_ID, expiresAt: Date.now() + LEASE_MS }, updatedAt: serverTimestamp() }
-    : { ...patch, updatedAt: serverTimestamp() };
-  await setDoc(progressionRef(uid, projectId), body, { merge: true });
+  const r = progressionRef(uid, projectId);
+  if (!withLease) {
+    await setDoc(r, { ...patch, updatedAt: serverTimestamp() }, { merge: true });
+    return;
+  }
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(r);
+    const lease = snap.data()?.lease as Lease | null | undefined;
+    if (lease?.owner !== CLIENT_ID) throw new Error("Generation ownership changed. Reopen the lesson to resume.");
+    tx.update(r, { ...patch, lease: { owner: CLIENT_ID, expiresAt: Date.now() + LEASE_MS }, updatedAt: serverTimestamp() });
+  });
 }
 
-// Acquire the lease atomically. Returns false when another live client holds it.
+// Heartbeats keep an active tab's lease alive during the provider request.
+// An abandoned tab still expires after two minutes. All owned writes verify
+// ownership in a transaction, so an old session cannot clobber newer results.
+const leaseHeartbeats = new Map<string, ReturnType<typeof setInterval>>();
 async function acquireLease(uid: string, projectId: string): Promise<boolean> {
   const r = progressionRef(uid, projectId);
-  try {
-    return await runTransaction(db, async (tx) => {
-      const snap = await tx.get(r);
-      if (!snap.exists()) return false;
-      const lease = (snap.data().lease as Lease | null | undefined) ?? null;
-      const now = Date.now();
-      if (lease && lease.owner !== CLIENT_ID && lease.expiresAt > now) return false;
-      tx.update(r, { lease: { owner: CLIENT_ID, expiresAt: now + LEASE_MS }, updatedAt: serverTimestamp() });
-      return true;
-    });
-  } catch {
-    return false;
+  const key = progressionKey(uid, projectId);
+  if (leaseHeartbeats.has(key)) return false;
+  const acquired = await runTransaction(db, async (tx) => {
+    const snap = await tx.get(r);
+    if (!snap.exists()) return false;
+    const lease = snap.data()?.lease as Lease | null | undefined;
+    const now = Date.now();
+    if (lease && lease.expiresAt > now) return false;
+    tx.update(r, { lease: { owner: CLIENT_ID, expiresAt: now + LEASE_MS }, updatedAt: serverTimestamp() });
+    return true;
+  });
+  if (acquired) {
+    leaseHeartbeats.set(key, setInterval(() => {
+      // Never recreate a lost lease. The next owned write will detect loss.
+      void persist(uid, projectId, {}, true).catch(() => {});
+    }, GENERATION_BUDGETS.leaseRenewMs));
   }
+  return acquired;
 }
 
 async function releaseLease(uid: string, projectId: string): Promise<void> {
+  const key = progressionKey(uid, projectId);
+  const timer = leaseHeartbeats.get(key);
+  if (timer !== undefined) clearInterval(timer);
+  leaseHeartbeats.delete(key);
   const r = progressionRef(uid, projectId);
   try {
     await runTransaction(db, async (tx) => {
       const snap = await tx.get(r);
-      if (!snap.exists()) return;
-      const lease = (snap.data().lease as Lease | null | undefined) ?? null;
-      if (!lease || lease.owner === CLIENT_ID) tx.update(r, { lease: null, updatedAt: serverTimestamp() });
+      if (snap.data()?.lease?.owner === CLIENT_ID) tx.update(r, { lease: null, updatedAt: serverTimestamp() });
     });
   } catch {
-    /* best-effort */
+    /* best-effort; lease expires without a heartbeat */
   }
-}
-
-/** Best-effort release when a tab unloads mid-orchestration so peers are not blocked for LEASE_MS. */
-export async function releaseProgressionLease(uid: string, projectId: string): Promise<void> {
-  await releaseLease(uid, projectId);
 }
 
 interface ApiImage {
@@ -1073,7 +1091,7 @@ async function callApi(body: {
     hasMaster: Boolean(body.masterImageUrl),
   });
 
-  const deadline = body.mode === "master" ? AbortSignal.timeout(115_000) : undefined;
+  const deadline = AbortSignal.timeout(body.mode === "master" ? GENERATION_BUDGETS.masterClientMs : GENERATION_BUDGETS.stageClientMs);
   let res: Response;
   let rawText: string;
   try {
@@ -1095,9 +1113,9 @@ async function callApi(body: {
     });
     rawText = await res.text();
   } catch (networkError) {
-    if (deadline?.aborted) {
-      throw new ProgressionApiError("Preparing the finished study took too long. You can retry from this lesson.", {
-        code: "ERR_MASTER_TIMEOUT", retryable: true, status: 504,
+    if (deadline.aborted) {
+      throw new ProgressionApiError("Preparing the study took too long. You can retry from this lesson.", {
+        code: body.mode === "master" ? "ERR_MASTER_TIMEOUT" : "ERR_STAGE_TIMEOUT", retryable: true, status: 504,
       });
     }
     const normalized = normalizeProgressionError(networkError, {
@@ -1379,6 +1397,14 @@ async function seedStagePreviews(
       stageCount: stages.length,
     });
   }
+  // Finished is the master itself, not another generated/uploaded asset.
+  if (source === "master") {
+    const finishedIndex = stages.findIndex((s) => s.stageId === "finished");
+    if (finishedIndex >= 0 && (stages[finishedIndex].targetImageUrl !== sourceImageUrl || stages[finishedIndex].generationStatus !== "ready")) {
+      stages[finishedIndex] = applyImage(stages[finishedIndex], sourceImageUrl, { validated: true, fallback: false });
+      await persist(uid, projectId, { stages: [...stages] }, true);
+    }
+  }
   let sourceDataUrl: string | null = null;
   try {
     sourceDataUrl = await toDataUrl(sourceImageUrl);
@@ -1400,7 +1426,12 @@ async function seedStagePreviews(
         reason: "source_load_failed",
       });
     }
-    return stages;
+    const failed = stages.map((s) => s.targetImageUrl || s.generationStatus === "failed" ? s : {
+      ...s, generationStatus: "failed" as const, error: "Could not load the finished study. Retry this stage.",
+      retryCount: (s.retryCount ?? 0) + 1,
+    });
+    await persist(uid, projectId, { stages: failed }, true);
+    return failed;
   }
 
   // MVP: master-derived transforms are the final targets (no AI refine loop).
@@ -1680,6 +1711,14 @@ function stagesNeedDeterministicWork(stages: StageImageRecord[]): boolean {
 // Generate + validate + upload + persist the MASTER in its own request.
 // Every successful candidate is validated before stages run.
 // Never discards a prior valid master merely because a later attempt fails.
+// Reuse a generated candidate on a same-session save retry rather than
+// paying for another edit. Never persist image bytes in Firestore or localStorage.
+const pendingMasterSaves = new Map<string, { response: ApiResponse; expiresAt: number }>();
+function savePendingMaster(key: string, response: ApiResponse) {
+  pendingMasterSaves.clear(); // beta: at most one retained image in memory
+  pendingMasterSaves.set(key, { response, expiresAt: Date.now() + 10 * 60_000 });
+}
+
 async function runMaster(
   uid: string,
   projectId: string,
@@ -1713,7 +1752,8 @@ async function runMaster(
     let apiMs = 0;
     try {
       const apiStarted = Date.now();
-      response = await callApi({
+      const retained = pendingMasterSaves.get(key);
+      response = retained && retained.expiresAt > Date.now() && !forceReview ? retained.response : await callApi({
         mode: "master",
         masterWebp: true,
         medium,
@@ -1773,7 +1813,7 @@ async function runMaster(
         };
       }
 
-      const publicMasterErrors = ["ERR_MASTER_TIMEOUT", "ERR_QUOTA_EXCEEDED", "ERR_TOO_MANY_CONCURRENT"];
+      const publicMasterErrors = ["ERR_MASTER_TIMEOUT", "ERR_QUOTA_EXCEEDED", "ERR_TOO_MANY_CONCURRENT", "ERR_IMAGE_SERVICE_LIMIT", "ERR_IMAGE_SERVICE_UNAVAILABLE"];
       const masterError = safety
         ? MSG_IMAGE_SAFETY_REVIEW
         : publicMasterErrors.includes(normalized.code ?? "") ? normalized.message : ERR_MASTER_GENERATE;
@@ -1825,6 +1865,7 @@ async function runMaster(
       masterValidated: response.masterValidated ?? null,
     });
 
+    if (!forceReview) savePendingMaster(key, response);
     const validation = (response.masterValidation as CompositionValidation | null) ?? null;
     const reasons = userFacingReasons(validation);
     const status: "ready" | "needsReview" = "ready";
@@ -1837,8 +1878,10 @@ async function runMaster(
     const sourceBlob = dataUrlToBlob(response.master.dataUrl);
     try {
       const previewStarted = Date.now();
-      const previewUrl = URL.createObjectURL(sourceBlob);
-      onMasterCandidate?.({ previewUrl, status, reasons, validation });
+      if (onMasterCandidate) {
+        const previewUrl = URL.createObjectURL(sourceBlob);
+        onMasterCandidate({ previewUrl, status, reasons, validation });
+      }
       candidateToPreviewMs = Date.now() - previewStarted;
     } catch (e) {
       console.error(
@@ -1925,6 +1968,7 @@ async function runMaster(
       },
       true,
     );
+    pendingMasterSaves.delete(key);
     const masterPersistMs = Date.now() - persistReadyStarted;
 
     logProgression("master_persisted", {
@@ -2079,10 +2123,6 @@ async function orchestrateProgressionInner(params: {
   const masterUsable = masterUsableForStages(hydrated);
 
   // Upgrade legacy review-gated records before generating stages.
-  if (hydrated.masterStatus === "needsReview" && masterUsable && !forceRegenerate) {
-    await persist(uid, projectId, { masterStatus: "ready" }, true);
-    hydrated.masterStatus = "ready";
-  }
   if (hydrated.masterStatus === "needsReview" && !hydrated.masterImageUrl) {
     logProgression("generation_skipped", { projectId, reason: "master_needs_review_without_image" });
     return "skipped_review";
@@ -2110,9 +2150,13 @@ async function orchestrateProgressionInner(params: {
 
   try {
     let docData = (await getProgressionDoc(uid, projectId)) ?? hydrated;
+    if (docData.masterStatus === "needsReview" && masterUsableForStages(docData)) {
+      await persist(uid, projectId, { masterStatus: "ready" }, true);
+      docData = { ...docData, masterStatus: "ready" };
+    }
 
     const needsMaster = shouldGenerateMaster(docData, {
-      forceRegenerate,
+      forceRegenerate: forceRegenerate && !docData.masterImageUrl,
       inMemoryMasterUrl: params.inMemoryMasterUrl ?? null,
     });
 
@@ -2302,51 +2346,15 @@ export async function regenerateAllTargets(params: {
   }
 
   const startedAt = Date.now();
-  const firestoreStarted = Date.now();
-  await persist(
-    uid,
-    projectId,
-    {
-      // Keep accepted master + stages authoritative and visible.
-      masterImageUrl: priorMasterUrl,
-      masterStatus: "ready",
-      masterError: null,
-      regenerationState: "queued",
-      regenerationStartedAt: startedAt,
-      regenerationError: null,
-      regenerationPhase: "studying",
-      candidateFinalPaintingUrl: null,
-      lease: null,
-    },
-    false,
-  );
-  const firestoreMs = Date.now() - firestoreStarted;
-
-  logProgression("regeneration.started", {
-    projectId,
-    source: "atelier_try_another",
-    "regeneration.firestore_ms": firestoreMs,
-    reuses_reference: true,
-    clears_stages_before_accept: false,
-  });
-
   if (!(await acquireLease(uid, projectId))) {
-    await persist(
-      uid,
-      projectId,
-      {
-        regenerationState: "error",
-        regenerationError:
-          "Another session is preparing an interpretation. Try again in a moment.",
-        regenerationPhase: null,
-      },
-      false,
-    );
-    logProgression("regeneration.lease_blocked", { projectId });
-    return;
+    throw new Error("Another session is preparing an interpretation. Try again in a moment.");
   }
-
   try {
+    await persist(uid, projectId, {
+      masterImageUrl: priorMasterUrl, masterStatus: "ready", masterError: null,
+      regenerationState: "queued", regenerationStartedAt: startedAt,
+      regenerationError: null, regenerationPhase: "studying", candidateFinalPaintingUrl: null,
+    }, true);
     await persist(
       uid,
       projectId,
@@ -2363,6 +2371,7 @@ export async function regenerateAllTargets(params: {
       const apiStarted = Date.now();
       response = await callApi({
         mode: "master",
+        masterWebp: true,
         medium,
         tutorial,
         size,
@@ -2550,28 +2559,14 @@ export async function regenerateMasterCandidate(params: {
   }
 
   const startedAt = Date.now();
-  // Do not clear the prior master before attempting regeneration — a failed
-  // attempt must leave the last successful master visible.
-  await persist(
-    uid,
-    projectId,
-    {
-      masterStatus: "generating",
-      masterError: null,
-      masterValidation: null,
-      masterReviewReasons: [],
-      lease: null,
-      regenerationState: "generating",
-      regenerationStartedAt: startedAt,
-      regenerationError: null,
-      regenerationPhase: "creating",
-      candidateFinalPaintingUrl: null,
-    },
-    false,
-  );
-
-  if (!(await acquireLease(uid, projectId))) return;
+  if (!(await acquireLease(uid, projectId))) throw new Error("Another session is preparing this lesson. Try again shortly.");
   try {
+    await persist(uid, projectId, {
+      masterStatus: "generating", masterError: null,
+      masterValidation: null, masterReviewReasons: [],
+      regenerationState: "generating", regenerationStartedAt: startedAt,
+      regenerationError: null, regenerationPhase: "creating", candidateFinalPaintingUrl: null,
+    }, true);
     await runMaster(
       uid,
       projectId,
@@ -2808,26 +2803,30 @@ export async function retryStageTarget(params: {
   stageId: StageId;
 }): Promise<StageImageRecord[]> {
   const { uid, projectId, tutorial, medium, referenceImageUrl, stageId } = params;
-  const docData = await ensureProgression(uid, projectId, tutorial, medium, referenceImageUrl, "1024x1024");
-  const stages = [...docData.stages];
-  const idx = stages.findIndex((s) => s.stageId === stageId);
-  if (idx < 0) return stages;
+  await ensureProgression(uid, projectId, tutorial, medium, referenceImageUrl, "1024x1024");
+  if (!(await acquireLease(uid, projectId))) throw new Error("This lesson is still being prepared. Please try again shortly.");
+  try {
+    const docData = await getProgressionDoc(uid, projectId);
+    if (!docData) throw new Error("Could not load the lesson.");
+    const stages = [...docData.stages];
+    const idx = stages.findIndex((s) => s.stageId === stageId);
+    if (idx < 0) return stages;
+    if (!docData.masterImageUrl) throw new Error("Retry the finished study first.");
 
-  stages[idx] = { ...stages[idx], generationStatus: "generating", error: null };
-  await persist(uid, projectId, { stages: [...stages] }, false);
-
-  const precedingUrl = idx > 0 ? stages[idx - 1].targetImageUrl ?? null : null;
-  const updated = await processStage(stages[idx], {
-    uid,
-    projectId,
-    tutorial,
-    medium,
-    referenceImageUrl,
-    masterImageUrl: docData.masterImageUrl,
-    precedingUrl,
-    size: docData.size,
-  });
-  stages[idx] = updated;
-  await persist(uid, projectId, { stages: [...stages] }, false);
-  return stages;
+    if (!ENABLE_AI_STAGE_REFINEMENT) {
+      stages[idx] = { ...stages[idx], generationStatus: "pending", targetImageUrl: null, error: null };
+      await persist(uid, projectId, { stages }, true);
+      return await seedStagePreviews(uid, projectId, { ...docData, stages }, docData.masterImageUrl, "master");
+    }
+    stages[idx] = { ...stages[idx], generationStatus: "generating", error: null };
+    await persist(uid, projectId, { stages: [...stages] }, true);
+    stages[idx] = await processStage(stages[idx], {
+      uid, projectId, tutorial, medium, referenceImageUrl, masterImageUrl: docData.masterImageUrl,
+      precedingUrl: idx > 0 ? stages[idx - 1].targetImageUrl ?? null : null, size: docData.size,
+    });
+    await persist(uid, projectId, { stages: [...stages] }, true);
+    return stages;
+  } finally {
+    await releaseLease(uid, projectId);
+  }
 }

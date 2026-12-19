@@ -9,8 +9,7 @@ export function EmptyState() {
       </span>
       <h2 className="ap-state-title empty-title">Your next artwork begins with a reference.</h2>
       <p className="ap-state-body empty-copy">
-        Upload an image and choose watercolor, acrylic, oil, pastel, charcoal,
-        pencil, or pen. ArtPraxis will build a saved, stage-by-stage lesson in
+        Upload an image and choose watercolor, acrylic, oil, pastel, or charcoal. ArtPraxis will build a saved, stage-by-stage lesson in
         composition, value, color, edges, and the techniques of your medium.
       </p>
       <Link href="/studio/new" className="btn-solid btn-lg btn-branded">

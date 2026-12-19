@@ -51,21 +51,21 @@ type ArtPraxisLogoProps = {
 
 const ASSETS: Record<ArtPraxisLogoVariant, string> = {
   /** Approved primary lockup, transparent padding removed. Master PNG stays unchanged. */
-  primary: "/brand/artpraxis-logo-primary-trimmed.png",
+  primary: "/brand/artpraxis-logo-primary-trimmed.webp",
   /** Approved compact lockup, transparent padding removed. Master PNG stays unchanged. */
-  navigation: "/brand/artpraxis-logo-navigation-trimmed.png",
+  navigation: "/brand/artpraxis-logo-navigation-trimmed.webp",
   /** Dedicated stacked lockup — do not substitute primary/compact */
   sidebar: "/brand/artpraxis-logo-sidebar.svg",
-  icon: "/brand/artpraxis-mark.svg",
+  icon: "/brand/artpraxis-pigment-icon-192.png",
   inverse: "/brand/artpraxis-logo-inverse.svg",
 };
 
 /** Intrinsic SVG dimensions (width × height) for width/height attrs */
 const INTRINSIC: Record<ArtPraxisLogoVariant, { w: number; h: number }> = {
-  primary: { w: 1627, h: 463 },
-  navigation: { w: 1584, h: 506 },
+  primary: { w: 840, h: 239 },
+  navigation: { w: 560, h: 179 },
   sidebar: { w: 200, h: 74 },
-  icon: { w: 48, h: 48 },
+  icon: { w: 192, h: 192 },
   inverse: { w: 320, h: 72 },
 };
 

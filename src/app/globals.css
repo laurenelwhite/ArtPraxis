@@ -45,9 +45,10 @@ body{
  margin:0;color:var(--ink);font-family:var(--sans);font-size:16.5px;line-height:1.65;
  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
  background-color:var(--bg);
- /* Extremely subtle warm paper grain */
- background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.85 0 0 0 0 0.80 0 0 0 0 0.72 0 0 0 0.035 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
- background-repeat:repeat;background-size:180px 180px;background-attachment:fixed;
+ /* A small raster material texture, not an expensive live turbulence filter. */
+ background-image:url("/brand/handmade-paper.webp");
+ background-repeat:repeat;
+ background-size:640px 640px;
 }
 ::selection{background:var(--ap-color-selection)}
 :focus-visible{outline:2px solid var(--color-ultramarine);outline-offset:2px;border-radius:4px}
@@ -132,20 +133,10 @@ h1{font-weight:700}
 .btn-solid:focus-visible,.primary:focus-visible,.ap-button-primary:focus-visible,.ap-focus-ring:focus-visible{
   outline:2px solid var(--color-ultramarine);outline-offset:3px
 }
-/* Painted underline on branded CTAs only */
-.btn-solid.btn-branded::after,.primary.btn-branded::after{
-  content:"";position:absolute;left:18%;right:18%;bottom:5px;height:2px;
-  background:var(--color-paper-white);opacity:0;border-radius:1px;
-  transform:scaleX(.55);transform-origin:center;
-  transition:opacity .2s var(--ease),transform .2s var(--ease)
-}
-.btn-solid.btn-branded:hover::after,.primary.btn-branded:hover::after{
-  opacity:.55;transform:scaleX(1)
-}
 .btn-lg{padding:14px 26px;font-size:1rem}
 .secondary,.btn-ghost,.ap-button-secondary{
   display:inline-flex;align-items:center;justify-content:center;gap:8px;
-  border:1px solid var(--border-subtle);border-radius:var(--r);
+  border:1px solid var(--action-primary);border-radius:var(--r);
   padding:11px 18px;background:var(--surface-primary);color:var(--action-primary);
   font-family:var(--sans);font-weight:600;font-size:.94rem;line-height:1;cursor:pointer;
   transition:border-color var(--dur) var(--ease),background var(--dur) var(--ease),color var(--dur) var(--ease),transform var(--dur) var(--ease)
@@ -12268,21 +12259,6 @@ body::-webkit-scrollbar,
 /* ============================================================
    Brand Kit 1.0 — screen-level application
    ============================================================ */
-:root{
-  --r-sm:4px;
-  --r:6px;
-  --r-lg:8px;
-  --shadow-sm:0 1px 2px rgba(44,62,86,.06);
-  --shadow-md:0 8px 24px rgba(44,62,86,.08);
-  --shadow-lg:0 16px 42px rgba(44,62,86,.11);
-}
-body{
-  color:var(--color-indigo);
-  background-color:var(--color-warm-white);
-  background-image:
-    linear-gradient(rgba(242,236,227,.88), rgba(242,236,227,.88)),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.72' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .42 0 0 0 0 .34 0 0 0 0 .24 0 0 0 .11 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23p)'/%3E%3C/svg%3E");
-}
 .app-header-logo .ap-logo-adaptive-svg,
 .masthead .ap-logo-adaptive-svg,
 .home-footer .ap-logo-adaptive-svg{
@@ -12769,34 +12745,67 @@ body{
   min-height:76px;
   border-bottom-color:rgba(44,62,86,.16);
 }
+/* Brand-kit editorial hero and approved example. Copy stays on paper,
+   never over a busy photograph. The layout also works at 320px. */
 .home-hero{
-  max-width:48rem;
-  padding-top:clamp(56px, 8vw, 96px);
+  max-width:none;
+  display:grid;
+  grid-template-columns:minmax(0, 1.05fr) minmax(0, 1fr);
+  align-items:center;
+  gap:clamp(24px, 4vw, 64px);
+  padding:clamp(32px, 5vw, 72px) 0;
 }
+.home-hero-copy{min-width:0}
+.home-hero-brand{width:min(280px, 100%);margin-bottom:24px}
 .home-hero .display{
-  max-width:15ch;
+  max-width:18ch;
   color:var(--color-indigo);
-  font-size:clamp(3rem, 6.4vw, 5.6rem);
+  font-size:clamp(2.5rem, 4.1vw, 4.5rem);
   font-weight:500;
-  line-height:.98;
+  line-height:1.08;
+  text-wrap:balance;
 }
-@media(max-width:380px){
-  .home-hero .display{font-size:2.85rem}
-  .home-cta{gap:10px}
-  .home-cta .btn-lg{padding-inline:18px}
-  .home-cta .btn-ghost{padding-inline:14px}
+.home-hero-photo{min-width:0}
+.home-hero-photo img{
+  display:block;
+  width:100%;
+  height:auto;
+  border-radius:3px;
+  border:1px solid var(--ap-color-border-subtle);
+  box-shadow:var(--ap-shadow-artwork-frame);
 }
-.home-lede{max-width:60ch}
+.home-lede{max-width:60ch;font-size:1.075rem}
 .home-demo{
-  padding:clamp(14px, 2vw, 24px);
-  border:1px solid rgba(44,62,86,.14);
-  background:rgba(251,248,242,.62);
+  padding:clamp(14px, 2.5vw, 28px);
+  border:1px solid rgba(44,62,86,.18);
+  border-radius:var(--ap-radius-card);
+  background:rgba(247,242,234,.82);
+  margin-top:12px;
 }
-.home-demo-hero img,
+.home-demo-caption p{margin:6px 0 0;color:var(--ink-2)}
+.home-demo-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(12px, 2vw, 24px)}
+.home-demo-hero{min-width:0}
+.home-demo-hero img{
+  border-radius:3px;
+  aspect-ratio:4/3;
+  object-fit:contain;
+  background:var(--ap-color-paper-muted);
+}
+.home-demo-hero p{margin:8px 0 0;font-weight:600;color:var(--color-indigo)}
+.home-demo-thumb{aspect-ratio:4/3}
+.home-demo-label{font-size:.875rem}
 .home-strip-item img{border-radius:var(--r)}
-.home-demo-num{
-  background:var(--color-indigo);
-  color:var(--color-warm-white);
+.home-demo-num{background:var(--color-indigo);color:var(--color-warm-white)}
+@media(max-width:720px){
+  .home-hero{grid-template-columns:minmax(0,1fr);gap:24px;padding-top:32px}
+  .home-hero .display{max-width:20ch;font-size:clamp(2.35rem, 8vw, 3.2rem)}
+  .home-hero-photo img{max-height:340px;object-fit:cover}
+  .home-hero-brand{width:min(230px,100%);margin-bottom:16px}
+  .home-cta{gap:10px}
+}
+@media(max-width:480px){
+  .home-demo-pair{grid-template-columns:minmax(0,1fr)}
+  .home-cta .btn-lg,.home-cta .btn-ghost{width:100%;min-height:44px}
 }
 .home-strip-medium{color:var(--color-red-earth)}
 .home-footer-note{color:var(--color-indigo)}

@@ -14,15 +14,8 @@
   min-height:100dvh !important;
   overflow:hidden !important;
   background-color:var(--ap-shell-background) !important;
-  background-image:
-    linear-gradient(rgba(242,236,227,.56), rgba(242,236,227,.56)),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='paper'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.045 .62' numOctaves='4' seed='14' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .34 0 0 0 0 .27 0 0 0 0 .20 0 0 0 .12 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23paper)' opacity='.38'/%3E%3C/svg%3E") !important;
-}
-
-.app-shell:has(.lesson-experience--generating) .app-header-nav,
-.app-shell:has(.lesson-experience--generating) .app-header-account{
-  opacity:0.48;
-  transition:opacity 0.45s ease;
+  background-image:url("/brand/handmade-paper.webp") !important;
+  background-size:640px 640px;
 }
 
 .app-header{
@@ -888,3 +881,26 @@
     min-width:var(--ap-mobile-control-min-height);
   }
 }
+
+
+/* Release accessibility: preserve the approved paper/ink palette and make
+   interactive controls usable at phone widths and with keyboard navigation. */
+:where(.lesson-shell, .app-header, .auth-panel, .studio-ref-pair) :is(button, a, input, select, textarea):focus-visible {
+  outline: 2px solid var(--artpraxis-indigo);
+  outline-offset: 3px;
+}
+@media (pointer: coarse) {
+  :is(.primary, .secondary, .btn-solid, .btn-ghost, .ap-button-primary, .ap-button-secondary, .project-tab, .app-header-cta) {
+    min-height: 44px;
+  }
+}
+.studio-ref-empty[role="status"] { padding: 16px; text-align: center; }
+.studio-ref-empty[role="status"] p { margin: 6px 0; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+
+/* Only horizontal overflow belongs to the scrollable lesson section tab strip. */
+.lesson-shell .project-tabs.lesson-shell-tabs { overflow-y:hidden !important; }
+.lesson-shell .project-tabs.lesson-shell-tabs .project-tab:focus-visible { outline-offset:-3px; }

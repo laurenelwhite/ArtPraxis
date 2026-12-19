@@ -1,0 +1,77 @@
+name: Beta release checks
+on:
+  push:
+    branches: ["release/**", "main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: beta-qa-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CI: "true"
+  NEXT_TELEMETRY_DISABLED: "1"
+  NEXT_PUBLIC_FIREBASE_API_KEY: placeholder
+  NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: qa.invalid
+  NEXT_PUBLIC_FIREBASE_PROJECT_ID: demo-artpraxis-qa
+  NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: demo-artpraxis-qa.appspot.com
+  NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: "123"
+  NEXT_PUBLIC_FIREBASE_APP_ID: "1:123:web:qa"
+  GEN_QUOTA_TUTORIALS_PER_DAY: "0"
+  GEN_QUOTA_IMAGES_PER_DAY: "0"
+  GEN_QUOTA_MAX_CONCURRENT: "0"
+jobs:
+  code:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run test
+      - run: npm run validate:production -- apphosting.yaml
+      - run: npm run build
+  responsive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Check responsive layout and keyboard navigation
+        run: |
+          npm run dev > /tmp/artpraxis-next.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true; cat /tmp/artpraxis-next.log' EXIT
+          for attempt in $(seq 1 60); do
+            if curl -fsS --max-time 5 http://localhost:3000/ >/dev/null; then break; fi
+            sleep 2
+          done
+          ARTPRAXIS_BASE_URL=http://localhost:3000 node scripts/qa-release-responsive.mjs
+  firebase-rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - run: npm ci
+      - run: npm run test:firestore-rules
+      - run: npm run test:storage-rules

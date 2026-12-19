@@ -47,6 +47,8 @@ import {
 } from "@/lib/server/read-json-body";
 import { authenticateRequest } from "@/lib/server/api-auth";
 import { quotaConfigFromEnv, type Reservation } from "@/lib/server/generation-quota";
+import { isGpt6Model, resolveGenerationModel, supportsImageInputFidelity } from "@/lib/generation-models";
+import { GENERATION_BUDGETS, hasTimeForAnotherEdit, remainingBudgetMs } from "@/lib/generation-budgets";
 import { fetchStorageImage } from "@/lib/server/safe-image-fetch";
 import { getSecurityDeps, isPaidStageImageGenerationEnabled } from "@/lib/server/security-deps";
 import { allowedStorageBuckets, validateStorageImageUrl } from "@/lib/server/storage-url";
@@ -113,7 +115,6 @@ const bodySchema = z.object({
 type Size = z.infer<typeof sizeSchema>;
 type FileLike = Awaited<ReturnType<typeof toFile>>;
 
-const GEN_ENABLED = isPaidStageImageGenerationEnabled(process.env.ENABLE_STAGE_IMAGE_GEN);
 // Master retries unchanged (validation still retries). Stage AI retries default
 // to 1 so progression / sketch failures can recover once.
 const MASTER_MAX_RETRIES = Math.max(0, Number(process.env.MASTER_GEN_MAX_RETRIES ?? 1));
@@ -154,8 +155,9 @@ async function bufferToPrepared(
   role: string,
   filename: string,
 ): Promise<PreparedImage> {
-  const { data: normalizedBuffer, info } = await sharp(buffer)
+  const { data: normalizedBuffer, info } = await sharp(buffer, { limitInputPixels: 40_000_000 })
     .rotate()
+    .resize({ width: 2048, height: 2048, fit: "inside", withoutEnlargement: true })
     .toColourspace("srgb")
     .flatten({ background: "#ffffff" })
     .png()
@@ -175,9 +177,9 @@ async function bufferToPrepared(
   };
 }
 
-async function urlToParts(url: string, name: string): Promise<PreparedImage> {
+async function urlToParts(url: string, name: string, signal?: AbortSignal): Promise<PreparedImage> {
   const fetchStarted = Date.now();
-  const { buffer } = await fetchStorageImage(url);
+  const { buffer } = await fetchStorageImage(url, { timeoutMs: GENERATION_BUDGETS.referenceFetchMs, signal });
   const fetchMs = Date.now() - fetchStarted;
   const normalizeStarted = Date.now();
   const prepared = await bufferToPrepared(buffer, name, `${name}.png`);
@@ -185,7 +187,7 @@ async function urlToParts(url: string, name: string): Promise<PreparedImage> {
 }
 
 /** Request-scoped buffer cache — reuse identical URLs within one POST. */
-function createRequestImageCache() {
+function createRequestImageCache(signal?: AbortSignal) {
   const cache = new Map<string, Promise<PreparedImage>>();
   return {
     urlToParts(url: string, name: string): Promise<PreparedImage> {
@@ -200,7 +202,7 @@ function createRequestImageCache() {
         );
         return hit;
       }
-      const pending = urlToParts(url, name);
+      const pending = urlToParts(url, name, signal);
       cache.set(url, pending);
       return pending;
     },
@@ -228,18 +230,6 @@ async function masterAsSecondaryGuide(masterDataUrl: string): Promise<PreparedIm
   );
 }
 
-/**
- * gpt-image-1 / gpt-image-1.5 need input_fidelity:"high" for geometry lock.
- * gpt-image-2 already applies high-fidelity input handling — passing the
- * parameter returns 400. gpt-image-1-mini does not support the parameter.
- */
-function supportsInputFidelity(model: string): boolean {
-  const m = model.toLowerCase().trim();
-  if (m.includes("gpt-image-2")) return false;
-  if (m.includes("mini")) return false;
-  if (m.includes("gpt-image-1.5") || m.includes("gpt-image-1")) return true;
-  return false;
-}
 
 async function edit(
   client: OpenAI,
@@ -258,13 +248,13 @@ async function edit(
   if (fidelityMode === "omit") {
     fidelity = undefined;
   } else if (fidelityMode === "low") {
-    fidelity = "low";
+    fidelity = supportsImageInputFidelity(model) ? "low" : undefined;
   } else if (fidelityMode === "high") {
-    fidelity = supportsInputFidelity(model) ? "high" : undefined;
+    fidelity = supportsImageInputFidelity(model) ? "high" : undefined;
   } else if (images.length > 1) {
     fidelity = undefined;
   } else {
-    fidelity = supportsInputFidelity(model) ? "high" : undefined;
+    fidelity = supportsImageInputFidelity(model) ? "high" : undefined;
   }
 
   console.warn(
@@ -276,7 +266,6 @@ async function edit(
       fidelityMode,
       size,
       promptAssignedTo: "shared across all image inputs (OpenAI images.edit)",
-      promptHead: prompt.slice(0, 500),
       promptLen: prompt.length,
     }),
   );
@@ -360,6 +349,7 @@ async function validateComposition(
   try {
     const res = await client.chat.completions.create({
       model,
+      ...(isGpt6Model(model) ? { reasoning_effort: "none" as const } : {}),
       response_format: { type: "json_object" },
       messages: [
         {
@@ -432,6 +422,7 @@ async function validateStageCategories(
   try {
     const res = await client.chat.completions.create({
       model,
+      ...(isGpt6Model(model) ? { reasoning_effort: "none" as const } : {}),
       response_format: { type: "json_object" },
       messages: [{ role: "user", content }],
     });
@@ -672,7 +663,9 @@ async function generateValidated(
 
 export async function POST(request: NextRequest) {
   const requestStartedAt = Date.now();
+  const masterDeadline = AbortSignal.any([request.signal, AbortSignal.timeout(GENERATION_BUDGETS.masterServerMs)]);
   let reservation: Reservation | null = null;
+  let requestMode: "master" | "stage" | undefined;
   try {
     const user = await authenticateRequest(request);
     const parseStarted = Date.now();
@@ -722,8 +715,10 @@ export async function POST(request: NextRequest) {
       }
     }
     const mode = body.mode ?? (stageId ? "stage" : "master");
+    requestMode = mode;
+    const genEnabled = isPaidStageImageGenerationEnabled(process.env.ENABLE_STAGE_IMAGE_GEN);
     const imageSize: Size = size ?? "1024x1024";
-    const imageCache = createRequestImageCache();
+    const imageCache = createRequestImageCache(mode === "master" ? masterDeadline : request.signal);
     console.warn(
       JSON.stringify({
         scope: "generate-stage-images",
@@ -733,7 +728,7 @@ export async function POST(request: NextRequest) {
         hasReference: Boolean(referenceImageUrl),
         hasMaster: Boolean(masterImageUrl),
         hasPreceding: Boolean(precedingImageUrl),
-        genEnabled: GEN_ENABLED,
+        genEnabled,
         t: requestStartedAt,
       }),
     );
@@ -741,15 +736,12 @@ export async function POST(request: NextRequest) {
     const promptFor = (sid: StageId) =>
       buildStageImagePrompt({ tutorial, medium, stageId: sid, index: STAGE_ORDER.indexOf(sid) + 1, total });
 
-    if (!GEN_ENABLED || !process.env.OPENAI_API_KEY) {
+    if (!genEnabled || !process.env.OPENAI_API_KEY) {
       if (mode === "master") {
-        return NextResponse.json({
-          generated: false,
-          master: null,
-          masterValidated: false,
-          masterNeedsReview: false,
-          masterValidation: null,
-          images: [],
+        return apiErrorResponse(503, {
+          error: "Finished-study generation is unavailable right now. Your lesson and reference are saved.",
+          code: "ERR_IMAGE_SERVICE_UNAVAILABLE",
+          retryable: false,
         });
       }
       const order: StageId[] = stageId ? [stageId] : STAGE_ORDER;
@@ -774,18 +766,18 @@ export async function POST(request: NextRequest) {
     }
 
     const quota = quotaConfigFromEnv();
-    if (mode === "master") quota.leaseMs = Math.min(quota.leaseMs, 150_000);
+    if (mode === "master") quota.leaseMs = GENERATION_BUDGETS.masterQuotaLeaseMs;
     reservation = await getSecurityDeps().quotaStore.reserve(user.uid, "image", quota);
 
     const client = getSecurityDeps().openai();
-    const imageModel = process.env.OPENAI_IMAGE_MODEL || "gpt-image-1.5";
-    const visionModel = process.env.OPENAI_VISION_MODEL || "gpt-4o-mini";
+    const imageModel = resolveGenerationModel("image", process.env.OPENAI_IMAGE_MODEL);
+    const visionModel = resolveGenerationModel("vision", process.env.OPENAI_VISION_MODEL);
     console.warn(
       JSON.stringify({
         event: "stage_image_models",
         imageModel,
         visionModel,
-        inputFidelity: supportsInputFidelity(imageModel) ? "high" : "omitted",
+        inputFidelity: supportsImageInputFidelity(imageModel) ? "high" : "omitted",
       }),
     );
 
@@ -973,24 +965,30 @@ export async function POST(request: NextRequest) {
     referenceNormalizeMs = reference.normalizeMs ?? 0;
     const masterPrompt = buildMasterPrompt(tutorial, medium);
 
-    const masterDeadline = AbortSignal.timeout(95_000);
-    const masterClient = client.withOptions({ maxRetries: 0, timeout: 95_000 });
+    const masterClient = client.withOptions({ maxRetries: 0, timeout: GENERATION_BUDGETS.masterEditMs });
     let bestCandidate: string | null = null;
     let bestValidation: CompositionValidation | null = null;
     let bestScore = -Infinity;
     let acceptedValidation: CompositionValidation | null = null;
     let acceptedCandidate: string | null = null;
     let attemptCount = 0;
+    let providerTimedOut = false;
+    let providerFailureStatus: number | undefined;
 
     for (let attempt = 0; attempt <= MASTER_MAX_RETRIES && !masterDeadline.aborted; attempt++) {
+      if (attempt > 0 && !hasTimeForAnotherEdit(remainingBudgetMs(requestStartedAt, GENERATION_BUDGETS.masterServerMs))) break;
       attemptCount = attempt + 1;
       let candidate: string | null = null;
       try {
         // Reuse the already-fetched reference file for every attempt in this request.
         const editStarted = Date.now();
-        candidate = await edit(masterClient, imageModel, [reference.file], masterPrompt, imageSize, undefined, "auto", masterDeadline);
-        editMs += Date.now() - editStarted;
+        try {
+          candidate = await edit(masterClient, imageModel, [reference.file], masterPrompt, imageSize, undefined, "auto", masterDeadline);
+        } finally {
+          editMs += Date.now() - editStarted;
+        }
       } catch (err) {
+        providerTimedOut = masterDeadline.aborted || (err instanceof Error && /timeout|timed out/i.test(err.name + " " + err.message));
         const requestID =
           err && typeof err === "object" && "requestID" in err
             ? String((err as { requestID: unknown }).requestID)
@@ -1022,12 +1020,13 @@ export async function POST(request: NextRequest) {
           });
         }
 
-        console.error(
-          `Master edit failed (attempt ${attempt})`,
-          safeErrorDetails(err),
-        );
+        const providerDetails = safeErrorDetails(err);
+        providerFailureStatus = typeof providerDetails.status === "number" ? providerDetails.status : undefined;
+        console.error(JSON.stringify({ event: "master_edit_failed", attempt, ...providerDetails }));
 
-        if (!shouldRetryMasterAttempt(err, attempt, MASTER_MAX_RETRIES)) {
+        // Retrying a rejected/limited request immediately spends another attempt
+        // without addressing the underlying account or service problem.
+        if (providerFailureStatus === 429 || !shouldRetryMasterAttempt(err, attempt, MASTER_MAX_RETRIES)) {
           break;
         }
         continue;
@@ -1048,7 +1047,7 @@ export async function POST(request: NextRequest) {
         "master",
         attempt,
         "master",
-        AbortSignal.any([masterDeadline, AbortSignal.timeout(12_000)]),
+        AbortSignal.any([masterDeadline, AbortSignal.timeout(GENERATION_BUDGETS.masterValidationMs)]),
       );
       validationMs += Date.now() - validationStarted;
 
@@ -1103,21 +1102,35 @@ export async function POST(request: NextRequest) {
         "regeneration.total_ms": totalMs,
         "regeneration.retry_count": Math.max(0, attemptCount - 1),
         "regeneration.model": imageModel,
-        "regeneration.input_fidelity": supportsInputFidelity(imageModel) ? "high" : "omitted",
+        "regeneration.input_fidelity": supportsImageInputFidelity(imageModel) ? "high" : "omitted",
         t: Date.now(),
       }),
     );
 
     if (!bestCandidate && !acceptedCandidate) {
-      if (masterDeadline.aborted) {
+      if (masterDeadline.aborted || providerTimedOut) {
         return apiErrorResponse(504, {
           error: "Preparing the finished study took too long. You can retry from this lesson.",
           code: "ERR_MASTER_TIMEOUT",
           retryable: true,
         });
       }
+      if (providerFailureStatus === 429) {
+        return apiErrorResponse(429, {
+          error: "The image service is busy or has reached its limit. Your lesson is saved; please try later.",
+          code: "ERR_IMAGE_SERVICE_LIMIT",
+          retryable: true,
+        });
+      }
+      if ([400, 401, 403, 404, 422].includes(providerFailureStatus ?? 0)) {
+        return apiErrorResponse(503, {
+          error: "The image service could not accept the study request. Your lesson is saved; please try later.",
+          code: "ERR_IMAGE_SERVICE_UNAVAILABLE",
+          retryable: false,
+        });
+      }
       return apiErrorResponse(502, {
-        error: "Image generation temporarily failed.",
+        error: "Image generation temporarily failed. Your lesson is saved; please try again.",
         code: "ERR_MASTER_GENERATE",
         retryable: true,
       });
@@ -1132,7 +1145,7 @@ export async function POST(request: NextRequest) {
         masterSeverity: acceptedValidation.severity,
         masterValidation: acceptedValidation,
         imageModel,
-        inputFidelity: supportsInputFidelity(imageModel) ? "high" : "omitted",
+        inputFidelity: supportsImageInputFidelity(imageModel) ? "high" : "omitted",
         images: [],
         timing: {
           ...timing,
@@ -1142,16 +1155,16 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // Both (or all) attempts hard-failed: return the BEST rejected candidate
+    // All completed attempts hard-failed: return the BEST rejected candidate
     // for needsReview. Never discard progress with a terminal validation 502.
     console.warn(
       JSON.stringify({
         event: "master_needs_review",
-        attempts: MASTER_MAX_RETRIES + 1,
+        attempts: attemptCount,
         bestScore,
         validation: bestValidation,
         imageModel,
-        inputFidelity: supportsInputFidelity(imageModel) ? "high" : "omitted",
+        inputFidelity: supportsImageInputFidelity(imageModel) ? "high" : "omitted",
       }),
     );
 
@@ -1163,7 +1176,7 @@ export async function POST(request: NextRequest) {
       masterSeverity: bestValidation?.severity ?? "hard_fail",
       masterValidation: bestValidation,
       imageModel,
-      inputFidelity: supportsInputFidelity(imageModel) ? "high" : "omitted",
+      inputFidelity: supportsImageInputFidelity(imageModel) ? "high" : "omitted",
       images: [],
       timing: {
         ...timing,
@@ -1173,7 +1186,11 @@ export async function POST(request: NextRequest) {
     });
   } catch (error) {
     if (error instanceof ApiError) {
+      console.warn(JSON.stringify({ event: "image_request_rejected", mode: requestMode ?? null, status: error.status, code: error.code }));
       return apiErrorJson(error);
+    }
+    if (requestMode === "master" && masterDeadline.aborted) {
+      return apiErrorResponse(504, { error: "Preparing the study took too long. You can retry from this lesson.", code: "ERR_MASTER_TIMEOUT", retryable: true });
     }
     console.error("Stage image generation failed", safeErrorDetails(error));
     if (error instanceof z.ZodError) {
@@ -1202,5 +1219,6 @@ export async function POST(request: NextRequest) {
     });
   } finally {
     await reservation?.release();
+    console.info(JSON.stringify({ event: "image_request_settled", mode: requestMode ?? null, totalMs: Date.now() - requestStartedAt }));
   }
 }
