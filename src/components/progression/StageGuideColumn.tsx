@@ -35,11 +35,12 @@ export function StageGuideColumn({
   const showValuePalette = stage.id === "value-study";
   const showToolPalette = stage.id === "pencil-sketch" && !hasStageColors;
   const noteExplanation =
-    stage.id !== "value-study" && stage.explanation.trim()
+    !stage.teaching && stage.id !== "value-study" && stage.explanation.trim()
       ? firstSentence(stage.explanation, 140)
       : "";
-  const actions = stage.goals.map((g) => g.trim()).filter(Boolean).slice(0, 5);
+  const actions = stage.teaching?.instruction.trim() ? stage.teaching.instruction.split(/\n+/).map(action => action.trim()).filter(Boolean) : stage.goals.map((g) => g.trim()).filter(Boolean).slice(0, 5);
   const mistake =
+    stage.teaching?.commonMistake.trim() ||
     stage.paint.watchOut.trim() ||
     stage.commonMistakes.find((m) => m.trim())?.trim() ||
     "";
@@ -48,11 +49,12 @@ export function StageGuideColumn({
     tutorial.creativeChoices?.find((c) => c.trim())?.trim() ||
     "";
   const technique =
+    stage.teaching?.technique.trim() ||
     stage.paint.brushPurpose.trim() ||
     stage.proTips.find((t) => t.trim())?.trim() ||
     stage.paint.brushPressure.trim() ||
     "";
-  const unfinished =
+  const unfinished = stage.teaching?.visualCue.trim() || (
     stage.id === "first-wash"
       ? "Leave secondary edges soft and keep reserved lights untouched."
       : stage.id === "second-wash"
@@ -63,7 +65,7 @@ export function StageGuideColumn({
             ? "Keep graphite light enough to disappear under paint."
             : stage.id === "value-study"
               ? "Most of the paper should remain light — this is a map, not a finished painting."
-              : "";
+              : "");
 
   const notesClass =
     variant === "paint" ? "stage-materials studio-collapse" : "study-stage-notes";
@@ -105,6 +107,7 @@ export function StageGuideColumn({
       {actions.length > 0 ? (
         <section className="lesson-stage-actions" aria-label="Ordered actions">
           <h3 className="lesson-plan-label">Ordered actions</h3>
+          {stage.teaching?.objective ? <p><AutoTerms text={stage.teaching.objective} /></p> : null}
           <ol className="lesson-stage-action-list">
             {actions.map((action) => (
               <li key={action}>
@@ -121,23 +124,23 @@ export function StageGuideColumn({
         <section className="lesson-stage-technique" aria-label="Technique notes">
           <h3 className="lesson-plan-label">Technique</h3>
           <p>
-            <AutoTerms text={excerpt(technique, 160)} />
+            <AutoTerms text={stage.teaching ? technique : excerpt(technique, 160)} />
           </p>
         </section>
       ) : null}
 
       {mistake ? (
         <section className="lesson-stage-mistake" aria-label="Common mistake">
-          <h3 className="lesson-plan-label">Common mistake</h3>
+          <h3 className="lesson-plan-label">Common mistake &amp; correction</h3>
           <p>
-            <AutoTerms text={excerpt(mistake, 140)} />
+            <AutoTerms text={stage.teaching ? mistake : excerpt(mistake, 140)} />
           </p>
         </section>
       ) : null}
 
       {unfinished ? (
         <section className="lesson-stage-unfinished" aria-label="What remains unfinished">
-          <h3 className="lesson-plan-label">What remains unfinished</h3>
+          <h3 className="lesson-plan-label">{stage.teaching ? "What your work should look like" : "What remains unfinished"}</h3>
           <p>
             <AutoTerms text={unfinished} />
           </p>

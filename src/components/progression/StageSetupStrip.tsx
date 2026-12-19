@@ -10,6 +10,16 @@ export function StageSetupStrip({
   medium: Medium;
 }) {
   const { paint } = stage;
+  // Generated stage-specific handling is already shown in Technique and Ordered
+  // actions. Do not contradict it with fixed brush/pressure/medium assumptions.
+  if (stage.teaching) return (
+    <div className="stage-setup" aria-label="Estimated active working time">
+      <div className="stage-setup-item">
+        <span className="stage-setup-label">Active working time</span>
+        <span className="stage-setup-value">~{stage.teaching.estimatedMinutes} min</span>
+      </div>
+    </div>
+  );
   const usePencil =
     stage.id === "pencil-sketch" || medium === "pencil" || medium === "charcoal";
   const showWater =

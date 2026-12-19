@@ -60,6 +60,7 @@ after(() => {
 let quotaStore: ReturnType<typeof createMemoryQuotaStore>;
 let openaiCalls: number;
 let tutorialOutput: unknown;
+let tutorialModelInput: Record<string, unknown> | undefined;
 const realFetch = globalThis.fetch;
 
 beforeEach(() => {
@@ -69,6 +70,7 @@ beforeEach(() => {
   quotaStore = createMemoryQuotaStore();
   openaiCalls = 0;
   tutorialOutput = null;
+  tutorialModelInput = undefined;
   setSecurityDepsForTesting({
     verifyIdToken: async (token) => {
       if (token === TOKEN_A) return { uid: "user-a" };
@@ -80,6 +82,7 @@ beforeEach(() => {
       ({
         responses: {
           parse: async (params: Record<string, unknown>) => {
+            tutorialModelInput = params;
             assert.equal(params.model, "gpt-6.1-terra");
             assert.deepEqual(params.reasoning, { effort: "none" });
             assert.equal(params.max_output_tokens, 6500);
@@ -442,6 +445,33 @@ describe("POST /api/generate-tutorial", () => {
     assert.equal(res.status, 400);
     assert.equal((await res.json()).code, "ERR_INVALID_REQUEST");
     assert.equal(openaiCalls, 0);
+  });
+
+  it("uses the selected medium and level curriculum in a single request and preserves teaching", async () => {
+    const fixture = validTutorial();
+    fixture.steps[2].instruction = "Lay vine charcoal across the bowl's shadow.\nKeep the rim light.";
+    fixture.steps[2].technique = "Use the side of the stick at light pressure.";
+    tutorialOutput = fixture;
+    const res = await routes.tutorial.POST(post("/api/generate-tutorial", {...tutorialBody, medium:"charcoal", skillLevel:"advanced"}, TOKEN_A));
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.equal(json.tutorial.difficulty, "advanced");
+    assert.equal(json.tutorial.steps[2].instruction, fixture.steps[2].instruction);
+    assert.equal(json.tutorial.estimatedMinutes, 30);
+    assert.match(JSON.stringify(tutorialModelInput), /vine charcoal/i);
+    assert.match(JSON.stringify(tutorialModelInput), /discriminating observation/);
+    assert.equal(openaiCalls, 1);
+  });
+
+  it("rejects a blank essential stage without another provider request", async () => {
+    const fixture = validTutorial();
+    fixture.steps[3].checkpoint = " ";
+    tutorialOutput = fixture;
+    const res = await routes.tutorial.POST(post("/api/generate-tutorial", tutorialBody, TOKEN_A));
+    assert.equal(res.status, 502);
+    assert.equal((await res.json()).code, "ERR_TUTORIAL_INCOMPLETE");
+    assert.equal(openaiCalls, 1);
+    assert.deepEqual(quotaStore.state.get("user-a")?.inflight, {});
   });
 
   it("lets an authorized request reach the handler and releases its slot", async () => {

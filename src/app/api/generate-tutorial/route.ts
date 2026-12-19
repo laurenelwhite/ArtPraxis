@@ -14,6 +14,8 @@ import {
 } from "@/lib/tutorial-generation-config";
 import { materialStageDirective, skillFinish } from "@/lib/artistic-profile";
 import { STAGE_ORDER } from "@/lib/stage-image-prompts";
+import { buildStudioTeachingPrompt, CURRICULUM_VERSION } from "@/lib/studio-curriculum";
+import { alignGeneratedTeaching, reviewTeaching } from "@/lib/tutorial-teaching-review";
 import { GENERATION_BUDGETS, remainingBudgetMs } from "@/lib/generation-budgets";
 import { isGpt6Model } from "@/lib/generation-models";
 import { ApiError, apiErrorJson, safeErrorDetails } from "@/lib/server/api-errors";
@@ -83,9 +85,10 @@ export async function POST(request: NextRequest) {
       throw new ApiError(400, "ERR_INVALID_REQUEST", "Request body must be a JSON object.");
     }
     const body = parsed;
-    medium = mediumSchema.parse(body.medium);
-    skillLevel = z.enum(["beginner", "intermediate", "advanced"])
-      .parse(body.skillLevel || "beginner");
+    const selectedMedium = mediumSchema.parse(body.medium);
+    const selectedLevel = z.enum(["beginner", "intermediate", "advanced"]).parse(body.skillLevel || "beginner");
+    medium = selectedMedium;
+    skillLevel = selectedLevel;
     const imageDataUrl = z.string().parse(body.imageDataUrl);
     requestParseMs = Date.now() - parseStarted;
 
@@ -119,14 +122,7 @@ export async function POST(request: NextRequest) {
           role: "system",
           content: [{
             type: "input_text",
-            text: [
-              "You are ArtPraxis, a studio teacher.",
-              "Write concise, actionable, medium-specific instruction from visible evidence only.",
-              "Do not write essays or repeat the same observation across fields.",
-              "Overlay labels: 1–4 words. Coordinates are % of width/height, origin top-left.",
-              "Use rectangles that isolate visible regions. Do not invent unseen details.",
-              "Return the structured result only.",
-            ].join(" ")
+            text: buildStudioTeachingPrompt(selectedMedium, selectedLevel)
           }]
         },
         {
@@ -136,19 +132,16 @@ export async function POST(request: NextRequest) {
               type: "input_text",
               text: [
                 `Create a ${skillLevel} ${medium} lesson with exactly six ordered steps: construction, values, initial pass, development, refinement, finishing. Match each step to its medium and the reference.`,
-                "Physical stage criteria: " + STAGE_ORDER.map(id => materialStageDirective(mediumSchema.parse(medium), id)).join(" | "),
-                skillFinish(tutorialSchema.shape.difficulty.parse(skillLevel)),
-                "Map focal point, light, major shapes, and value masses once — do not restate them in every field.",
-                "Each text field: one short, concrete sentence. Steps: what to observe, make, and check. Use 4–6 materials, 3–5 palette entries, 3–5 regions, and 2–3 creative choices.",
-                "Focus rectangle only when a specific region matters; otherwise null.",
-                "Palette step names must exactly match palette[].name.",
+                "Physical stage criteria: " + STAGE_ORDER.map(id => materialStageDirective(selectedMedium, id)).join(" | "),
+                skillFinish(selectedLevel),
+                "Write exactly six steps. Ensure every instruction teaches specific visible passages, matches its stage image and provides a practical check and correction.",
               ].join(" ")
             },
             { type: "input_image", image_url: imageDataUrl, detail: imageDetail }
           ]
         }
       ],
-      text: { format: zodTextFormat(tutorialSchema, "artpraxis_visual_tutorial") }
+      text: { format: zodTextFormat(tutorialSchema.extend({ steps: tutorialSchema.shape.steps.length(6) }), "artpraxis_visual_tutorial") }
     }, { timeout: providerBudget, signal, maxRetries: 0 });
     modelRequestMs = Date.now() - modelStarted;
 
@@ -158,7 +151,12 @@ export async function POST(request: NextRequest) {
     }
 
     const normalizeStarted = Date.now();
-    const tutorial = normalizeTutorial(response.output_parsed);
+    const parsedTutorial = normalizeTutorial(response.output_parsed);
+    const teachingFlags = reviewTeaching(parsedTutorial);
+    const tutorial = alignGeneratedTeaching(parsedTutorial, selectedLevel);
+    if (tutorial.steps.length !== 6 || teachingFlags.some(flag => flag.startsWith("blank_"))) {
+      throw new ApiError(502, "ERR_TUTORIAL_INCOMPLETE", "The lesson did not contain complete stage instruction. Please try again.");
+    }
     normalizationMs = Date.now() - normalizeStarted;
 
     const tutorialTiming = {
@@ -180,6 +178,8 @@ export async function POST(request: NextRequest) {
 
     logTiming({
       success: true,
+      curriculumVersion: CURRICULUM_VERSION,
+      teachingFlags,
       stepCount: tutorialTiming.stepCount,
       paletteCount: tutorialTiming.paletteCount,
       materialCount: tutorialTiming.materialCount,
