@@ -1,6 +1,7 @@
 import type { Medium, Tutorial } from "@/lib/tutorial-schema";
 import { ARTISTIC_PROFILES, materialStageDirective, skillFinish } from "@/lib/artistic-profile";
 import type { StageId } from "@/lib/progression";
+import { getStageTeaching } from "@/lib/studio-curriculum";
 import {
   neutralizeSubjectTitle,
   sculptureContextSentence,
@@ -146,6 +147,7 @@ export function buildMasterPrompt(tutorial: Tutorial, medium: Medium): string {
   parts.push(
     profile.finish,
     skillFinish(tutorial.difficulty),
+    "Finished lesson criterion: " + getStageTeaching(medium, "finished")[1] + (tutorial.steps.length === 6 ? " " + tutorial.steps[5].visualCue : ""),
     "Avoid: " + profile.avoid + " No cartoon, anime, vector illustration, universal dark contour, decorative stylization, or photographic copy. Make the paint or drawing medium unmistakable.",
   );
 
@@ -212,7 +214,9 @@ export function buildStageImagePrompt(params: {
 }): string {
   const { tutorial, medium, stageId, index, total } = params;
 
-  if (stageId === "pencil-sketch") return buildSketchPrompt(medium);
+  const teaching = tutorial.steps.length === 6 ? tutorial.steps[index - 1] : undefined;
+  const visualTeaching = teaching ? "Subject-specific stage cue: " + teaching.visualCue + " " + teaching.technique : "";
+  if (stageId === "pencil-sketch") return [buildSketchPrompt(medium), getStageTeaching(medium, stageId)[1], visualTeaching].join(" ");
   if (stageId === "finished") {
     return [
       "Return the finished master painting unchanged as the final stage target.",
@@ -235,7 +239,8 @@ export function buildStageImagePrompt(params: {
     NO_SUBJECT_CHANGE,
     NO_TEXT,
     materialStageDirective(medium, stageId),
-    "Lesson step (subject-specific): " + (tutorial.steps[index - 1]?.visualCue ?? "") + " " + (tutorial.steps[index - 1]?.technique ?? ""),
+    "Physical lesson checkpoint: " + getStageTeaching(medium, stageId)[1],
+    visualTeaching,
     "Avoid: " + ARTISTIC_PROFILES[medium].avoid,
     "No global opacity or filter adjustment of a finished image. Show genuinely unresolved areas and uneven progression.",
     simplificationFor(tutorial.difficulty),

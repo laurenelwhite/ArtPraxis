@@ -140,6 +140,7 @@ export interface ProgressionStage {
   title: string;
   kicker: string; // e.g. "Stage 01 of 06"
   explanation: string;
+  teaching?: Tutorial["steps"][number];
   goals: string[];
   commonMistakes: string[];
   proTips: string[];
@@ -340,7 +341,7 @@ function waterFor(medium: Medium, phase: PhaseKey): string {
       : medium === "oil"
         ? { draw: "Dry — sketch only", value: "Thin with medium", wash: "Thin with medium", refine: "Less medium, thicker", final: "Thick, direct" }
         : { draw: "Dry — sketch only", value: "Thin with water", wash: "Thin with water", refine: "Less water, thicker", final: "Thick, direct" };
-  const dry: Record<PhaseKey, string> = { draw: "Light pressure", value: "Build tone gently", wash: "Layer, mid pressure", refine: "Firm for accents", final: "Blend & fix" };
+  const dry: Record<PhaseKey, string> = { draw: "Light pressure", value: "Build tone gently", wash: "Layer, mid pressure", refine: "Firm for accents", final: "Selective final marks" };
   const isWet = medium === "watercolor" || medium === "acrylic" || medium === "oil";
   return isWet ? wet[phase] : dry[phase];
 }
@@ -467,6 +468,7 @@ export function buildProgression(
       title: meta.id === "finished" ? `Finished ${language.completedWorkNoun}` : titles[i],
       kicker: `Stage ${String(i + 1).padStart(2, "0")} of ${String(total).padStart(2, "0")}`,
       ...content,
+      teaching: exactStep(meta.id),
       visual: {
         status: url ? "ready" : "placeholder",
         generationStatus,

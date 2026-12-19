@@ -2,6 +2,7 @@ import type { ProgressionStage } from "@/lib/progression";
 
 function buildChecks(stage: ProgressionStage): string[] {
   const main = stage.paint.checkpoint.trim();
+  if (stage.teaching && main) return [main];
   const extras = stage.goals
     .map((g) => g.trim())
     .filter((g) => g && g !== main)
